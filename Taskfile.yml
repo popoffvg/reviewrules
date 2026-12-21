@@ -67,10 +67,14 @@ tasks:
       - changie new
 
   release-notes:
-    desc: Write release notes for VERSION or let Changie select it
+    desc: Write release notes for VERSION after a check that HEAD keeps every published release
+    requires:
+      vars: [VERSION]
     env:
-      CHANGELOG_VERSION: '{{.VERSION | default "auto"}}'
+      CHANGELOG_VERSION: '{{.VERSION}}'
     cmds:
+      - git fetch --tags --quiet origin
+      - scripts/release-base-check.sh "$CHANGELOG_VERSION"
       - changie batch "$CHANGELOG_VERSION"
       - changie merge
 

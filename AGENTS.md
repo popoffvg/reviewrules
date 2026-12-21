@@ -85,3 +85,4 @@ task release-notes VERSION=vX.Y.Z      # batch the entries into .changes/vX.Y.Z.
 - Write one sentence from the user's view. Omit the final period.
 - CI checks that each pull request adds a file under `.changes/unreleased/`. Use the `skip-changelog` label for changes with no user-visible effect or for release pull requests that batch entries.
 - Run `task release-notes VERSION=vX.Y.Z` to batch entries for a release. Commit the generated notes and the consumed entries with the release. Use the same version for the tag.
+- Cut a release only from a commit that contains every earlier release tag. `scripts/release-base-check.sh` checks this in `task release-notes` and in the CI job `release-base`. If it fails, merge the release branch of the missing tag first.
