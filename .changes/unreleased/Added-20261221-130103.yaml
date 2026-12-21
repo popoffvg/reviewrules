@@ -1,3 +1,0 @@
-kind: Added
-body: '`settings.toml` next to the user config holds repo settings keys for every repo; a key in the repo settings replaces its value'
-time: 2026-12-21T13:01:03.000000+01:00
