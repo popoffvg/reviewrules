@@ -5,8 +5,36 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/fantasy"
+
 	"github.com/popoffvg/reviewrules/internal/prompts"
 )
+
+func TestGenerateHypothesesRejectsNullHypotheses(t *testing.T) {
+	_, _, err := GenerateHypothesesInFork(
+		t.Context(),
+		scriptForkAgent{text: `{"hypotheses": null}`},
+		ForkSettings{},
+		prompts.Default(),
+		prompts.HypothesisGeneratorInput{},
+	)
+	if err == nil || !strings.Contains(err.Error(), "expected a hypotheses array") {
+		t.Fatalf("error = %v; want expected a hypotheses array", err)
+	}
+}
+
+func TestGenerateHypothesesAcceptsAnAllowedEmptyList(t *testing.T) {
+	got, _, err := GenerateHypothesesInFork(
+		t.Context(),
+		scriptForkAgent{text: `{"hypotheses": []}`},
+		ForkSettings{},
+		prompts.Default(),
+		prompts.HypothesisGeneratorInput{},
+	)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("expected an empty list on the first review, got %v with error %v", got, err)
+	}
+}
 
 func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	ledger := []Hypothesis{
@@ -15,7 +43,7 @@ func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	}
 	reply := `{"verdicts": [` +
 		`{"id": "H1", "verdict": "REFUTED", "evidence": ["a.go:1 — seconds > max — the last second is refused"]},` +
-		`{"id": "H2", "verdict": "CONFIRMED", "evidence": ["a.go:2 — empty text — read as zero"], "scenario": "empty text -> zero id", "edit": "a.go:2 — reject empty text"}` +
+		`{"id": "H2", "verdict": "CONFIRMED", "bug_priority": "low", "evidence": ["a.go:2 — empty text — read as zero"], "scenario": "empty text -> zero id", "edit": "a.go:2 — reject empty text"}` +
 		`]}`
 	checks := CheckHypothesesInFork(t.Context(), scriptForkAgent{text: reply}, ForkSettings{}, ledger, prompts.Default())
 	if len(checks) != 2 {
@@ -23,6 +51,9 @@ func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	}
 	if checks[0].Verdict != HypothesisVerdictRefuted || checks[1].Verdict != HypothesisVerdictConfirmed {
 		t.Fatalf("verdicts = %s, %s; want REFUTED and CONFIRMED", checks[0].Verdict, checks[1].Verdict)
+	}
+	if checks[1].BugPriority != BugPriorityLow {
+		t.Fatalf("bug priority = %q", checks[1].BugPriority)
 	}
 	if checks[1].Scenario != "empty text -> zero id" {
 		t.Fatalf("scenario = %q", checks[1].Scenario)
@@ -51,8 +82,8 @@ func TestGenerateHypothesesKeepsOneHypothesis(t *testing.T) {
 		t.Context(),
 		scriptForkAgent{text: `{"hypotheses": [{"id": "H1", "hunt": "Boundaries", "at": "a.go:1", "question": "Does the last second overflow?", "look": "snapid.go"}]}`},
 		ForkSettings{},
-		prompts.HypothesisGenerator(prompts.HypothesisGeneratorInput{}),
 		prompts.Default(),
+		prompts.HypothesisGeneratorInput{},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +91,51 @@ func TestGenerateHypothesesKeepsOneHypothesis(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "H1" || got[0].At != "a.go:1" {
 		t.Fatalf("hypotheses = %+v; want the one hypothesis", got)
 	}
+}
+
+func TestRecheckSendsTheUndecidedReason(t *testing.T) {
+	agent := &promptRecordingForkAgent{scriptForkAgent: scriptForkAgent{text: `{"verdicts": [{"id": "H1", "verdict": "REFUTED", "evidence": ["b.go:7 — if token == nil { return } — the nil token never reaches ack"]}]}`}}
+	undecided := HypothesisCheck{
+		Hypothesis: Hypothesis{ID: "H1", At: "a.go:1", Question: "Does a nil token ack every notification?"},
+		Verdict:    HypothesisVerdictUnsure,
+		Evidence:   []string{"the caller of ackBelow is not in the diff"},
+		Usage:      fantasy.Usage{InputTokens: 5},
+	}
+	check := RecheckUndecidedHypothesis(t.Context(), agent, ForkSettings{}, undecided, prompts.Default())
+	if check.Verdict != HypothesisVerdictRefuted {
+		t.Fatalf("verdict = %s; want REFUTED", check.Verdict)
+	}
+	if !strings.Contains(agent.prompt, "left this row undecided: the caller of ackBelow is not in the diff") {
+		t.Fatalf("prompt does not carry the undecided reason:\n%s", agent.prompt)
+	}
+	if check.Usage.InputTokens != 5 {
+		t.Fatalf("usage = %d input tokens; want the ledger usage kept", check.Usage.InputTokens)
+	}
+}
+
+func TestRecheckOfAnUnsureRowWithNoEvidenceStillGetsTheLastCheckPrompt(t *testing.T) {
+	agent := &promptRecordingForkAgent{scriptForkAgent: scriptForkAgent{text: `{"verdicts": [{"id": "H1", "verdict": "REFUTED", "evidence": ["b.go:7 — return — no defect"]}]}`}}
+	undecided := HypothesisCheck{
+		Hypothesis: Hypothesis{ID: "H1", At: "a.go:1", Question: "Does a nil token ack every notification?"},
+		Verdict:    HypothesisVerdictUnsure,
+	}
+
+	RecheckUndecidedHypothesis(t.Context(), agent, ForkSettings{}, undecided, prompts.Default())
+
+	if !strings.Contains(agent.prompt, "This is the last check.") {
+		t.Fatalf("prompt has no last-check instructions:\n%s", agent.prompt)
+	}
+}
+
+// promptRecordingForkAgent keeps the last ledger prompt.
+type promptRecordingForkAgent struct {
+	scriptForkAgent
+	prompt string
+}
+
+func (a *promptRecordingForkAgent) ForkHypothesisLedger(ctx context.Context, prompt string, settings ForkSettings, hypotheses []Hypothesis) (ForkReply, error) {
+	a.prompt = prompt
+	return a.scriptForkAgent.ForkHypothesisLedger(ctx, prompt, settings, hypotheses)
 }
 
 // scriptForkAgent returns one fixed fork reply and never retries.

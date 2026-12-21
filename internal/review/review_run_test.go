@@ -11,12 +11,12 @@ import (
 
 func TestChooseActionsTakesTheFirstMatchingProfileFromTheTop(t *testing.T) {
 	// The setup from docs/backends.md: Sonnet rules on a large diff, Haiku below, Opus hypotheses.
-	profiles := []ReviewProfile{
+	profiles := []DiffProfile{
 		{If: "diff_bytes >= 65536", Action: ProfileActionRules, Model: "sonnet"},
 		{Action: ProfileActionRules, Model: "haiku"},
 		{Action: ProfileActionHypothesis, Model: "opus", ReasoningEffort: "medium"},
 	}
-	base := ReviewRunConfig{ModelName: "case-model", ReasoningEffort: "low", RuleReasoningEffort: "high", Profiles: profiles}
+	base := ReviewRunConfig{ModelName: "case-model", ReasoningEffort: "low", RuleReasoningEffort: "high", DiffProfiles: profiles}
 	cases := []struct {
 		name string
 		cfg  ReviewRunConfig
@@ -38,7 +38,7 @@ func TestChooseActionsTakesTheFirstMatchingProfileFromTheTop(t *testing.T) {
 			Hypothesis:      ForkSettings{Model: "h", ReasoningEffort: "low"},
 			HypothesisCheck: ForkSettings{Model: "m", ReasoningEffort: "low"},
 		}},
-		{"changed-files-is-a-variable", ReviewRunConfig{ModelName: "m", Profiles: []ReviewProfile{
+		{"changed-files-is-a-variable", ReviewRunConfig{ModelName: "m", DiffProfiles: []DiffProfile{
 			{If: "changed_files > 10 && diff_bytes < 1000", Action: ProfileActionHypothesisCheck, Model: "c"},
 		}}, ProfileDiff{ChangedFiles: 11, DiffBytes: 999}, reviewChoices{
 			Rules: ForkSettings{Model: "m"}, Hypothesis: ForkSettings{Model: "m"}, HypothesisCheck: ForkSettings{Model: "c"},
@@ -60,20 +60,20 @@ func TestChooseActionsTakesTheFirstMatchingProfileFromTheTop(t *testing.T) {
 func TestChooseActionsRejectsABadProfile(t *testing.T) {
 	cases := []struct {
 		name    string
-		profile ReviewProfile
+		profile DiffProfile
 		want    string
 	}{
-		{"unknown-action", ReviewProfile{Action: "parent", Model: "m"}, `action "parent" is not one of`},
-		{"empty-model", ReviewProfile{Action: ProfileActionRules}, "model is empty"},
-		{"unknown-variable", ReviewProfile{If: "lines > 10", Action: ProfileActionRules, Model: "m"}, `if "lines > 10"`},
-		{"not-a-condition", ReviewProfile{If: "diff_bytes + 1", Action: ProfileActionRules, Model: "m"}, `if "diff_bytes + 1"`},
+		{"unknown-action", DiffProfile{Action: "parent", Model: "m"}, `action "parent" is not one of`},
+		{"empty-model", DiffProfile{Action: ProfileActionRules}, "model is empty"},
+		{"unknown-variable", DiffProfile{If: "lines > 10", Action: ProfileActionRules, Model: "m"}, `if "lines > 10"`},
+		{"not-a-condition", DiffProfile{If: "diff_bytes + 1", Action: ProfileActionRules, Model: "m"}, `if "diff_bytes + 1"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := ReviewRunConfig{ModelName: "m", Profiles: []ReviewProfile{{Action: ProfileActionRules, Model: "ok"}, tc.profile}}
+			cfg := ReviewRunConfig{ModelName: "m", DiffProfiles: []DiffProfile{{Action: ProfileActionRules, Model: "ok"}, tc.profile}}
 			_, err := cfg.chooseActions(ProfileDiff{})
-			if err == nil || !strings.Contains(err.Error(), "review profile 2: ") || !strings.Contains(err.Error(), tc.want) {
-				t.Errorf("error = %v; want review profile 2 and %q", err, tc.want)
+			if err == nil || !strings.Contains(err.Error(), "diff profile 2: ") || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("error = %v; want diff profile 2 and %q", err, tc.want)
 			}
 		})
 	}

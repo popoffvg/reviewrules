@@ -31,15 +31,17 @@ type RuleFinding struct {
 
 // RuleCheckResult is the outcome of one rule fork.
 type RuleCheckResult struct {
-	RuleID   string               `json:"rule_id"`
-	Severity rulecatalog.Severity `json:"severity"`
-	Verdict  RuleVerdict          `json:"verdict"`
-	Findings []RuleFinding        `json:"findings"`
-	Checks   []RequirementCheck   `json:"checks"`
-	Error    string               `json:"error,omitempty"`
-	RawReply string               `json:"raw_reply,omitempty"`
-	Usage    fantasy.Usage        `json:"usage"`
-	Requests []fantasy.Usage      `json:"requests,omitempty"`
+	RuleID   string                      `json:"rule_id"`
+	Severity rulecatalog.Severity        `json:"severity"`
+	Profile  rulecatalog.ThinkingProfile `json:"profile"`
+	Model    string                      `json:"model"`
+	Verdict  RuleVerdict                 `json:"verdict"`
+	Findings []RuleFinding               `json:"findings"`
+	Checks   []RequirementCheck          `json:"checks"`
+	Error    string                      `json:"error,omitempty"`
+	RawReply string                      `json:"raw_reply,omitempty"`
+	Usage    fantasy.Usage               `json:"usage"`
+	Requests []fantasy.Usage             `json:"requests,omitempty"`
 }
 
 // RequirementCheck is the fork's answer for one atomic requirement of a rule.
@@ -63,12 +65,7 @@ func CheckRuleInFork(
 	rule rulecatalog.ReviewRule,
 	text prompts.Set,
 ) RuleCheckResult {
-	check := RuleCheckResult{
-		RuleID:   rule.ID,
-		Severity: rule.Severity,
-		Verdict:  RuleVerdictError,
-		Findings: []RuleFinding{},
-	}
+	check := newRuleCheckResult(rule, settings)
 	prompt := text.RuleCheck(prompts.RuleCheckInput{ID: rule.ID, Severity: rule.Severity.String(), Text: rule.Text})
 	fork, err := agent.ForkParentSession(ctx, prompt, settings)
 	if err != nil {
@@ -95,6 +92,18 @@ func CheckRuleInFork(
 		check.Findings = reply.Findings
 	}
 	return check
+}
+
+// newRuleCheckResult has no verdict yet: a check that ends before its answer stays RuleVerdictError.
+func newRuleCheckResult(rule rulecatalog.ReviewRule, settings ForkSettings) RuleCheckResult {
+	return RuleCheckResult{
+		RuleID:   rule.ID,
+		Severity: rule.Severity,
+		Profile:  rule.Profile,
+		Model:    settings.Model,
+		Verdict:  RuleVerdictError,
+		Findings: []RuleFinding{},
+	}
 }
 
 // ruleVerdictFromChecks takes the verdict from the per-requirement checks, not from the

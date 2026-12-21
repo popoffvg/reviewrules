@@ -25,9 +25,9 @@ const (
 
 var profileActions = []ProfileAction{ProfileActionRules, ProfileActionHypothesis, ProfileActionHypothesisCheck}
 
-// ReviewProfile gives one action its model when If holds for the diff. For each action, the first
+// DiffProfile gives one action its model when If holds for the diff. For each action, the first
 // profile from the top whose If holds wins; an empty If holds for every diff.
-type ReviewProfile struct {
+type DiffProfile struct {
 	If              string        `json:"if,omitempty"               toml:"if"`
 	Action          ProfileAction `json:"action"                     toml:"action"`
 	Model           string        `json:"model"                      toml:"model"`
@@ -48,32 +48,32 @@ type reviewChoices struct {
 }
 
 type compiledProfile struct {
-	ReviewProfile
+	DiffProfile
 	// condition is nil when If is empty.
 	condition *vm.Program
 }
 
-// CheckReviewProfiles reports the first profile with an unknown action, an empty model, or an If
+// CheckDiffProfiles reports the first profile with an unknown action, an empty model, or an If
 // that does not compile to a condition, so a bad profile stops the run when the config loads.
-func CheckReviewProfiles(profiles []ReviewProfile) error {
+func CheckDiffProfiles(profiles []DiffProfile) error {
 	_, err := compileProfiles(profiles)
 	return err
 }
 
-func compileProfiles(profiles []ReviewProfile) ([]compiledProfile, error) {
+func compileProfiles(profiles []DiffProfile) ([]compiledProfile, error) {
 	compiled := make([]compiledProfile, 0, len(profiles))
 	for index, profile := range profiles {
 		if !slices.Contains(profileActions, profile.Action) {
-			return nil, fmt.Errorf("review profile %d: action %q is not one of %v", index+1, profile.Action, profileActions)
+			return nil, fmt.Errorf("diff profile %d: action %q is not one of %v", index+1, profile.Action, profileActions)
 		}
 		if profile.Model == "" {
-			return nil, fmt.Errorf("review profile %d: model is empty", index+1)
+			return nil, fmt.Errorf("diff profile %d: model is empty", index+1)
 		}
-		entry := compiledProfile{ReviewProfile: profile}
+		entry := compiledProfile{DiffProfile: profile}
 		if profile.If != "" {
 			program, err := expr.Compile(profile.If, expr.Env(ProfileDiff{}), expr.AsBool())
 			if err != nil {
-				return nil, fmt.Errorf("review profile %d: if %q: %w", index+1, profile.If, err)
+				return nil, fmt.Errorf("diff profile %d: if %q: %w", index+1, profile.If, err)
 			}
 			entry.condition = program
 		}
@@ -83,30 +83,30 @@ func compileProfiles(profiles []ReviewProfile) ([]compiledProfile, error) {
 }
 
 // matchProfile returns the first profile from the top with this action whose If holds for the diff.
-func matchProfile(profiles []compiledProfile, action ProfileAction, diff ProfileDiff) (ReviewProfile, bool, error) {
+func matchProfile(profiles []compiledProfile, action ProfileAction, diff ProfileDiff) (DiffProfile, bool, error) {
 	for index, profile := range profiles {
 		if profile.Action != action {
 			continue
 		}
 		if profile.condition == nil {
-			return profile.ReviewProfile, true, nil
+			return profile.DiffProfile, true, nil
 		}
 		holds, err := expr.Run(profile.condition, diff)
 		if err != nil {
-			return ReviewProfile{}, false, fmt.Errorf("review profile %d: if %q: %w", index+1, profile.If, err)
+			return DiffProfile{}, false, fmt.Errorf("diff profile %d: if %q: %w", index+1, profile.If, err)
 		}
 		if holds.(bool) {
-			return profile.ReviewProfile, true, nil
+			return profile.DiffProfile, true, nil
 		}
 	}
-	return ReviewProfile{}, false, nil
+	return DiffProfile{}, false, nil
 }
 
 // chooseActions picks the model and effort of each action for the diff. With no matching profile,
 // an action keeps the case keys; an empty hypothesis model follows the rules model, so its fork
 // reads the parent's cache.
 func (cfg ReviewRunConfig) chooseActions(diff ProfileDiff) (reviewChoices, error) {
-	profiles, err := compileProfiles(cfg.Profiles)
+	profiles, err := compileProfiles(cfg.DiffProfiles)
 	if err != nil {
 		return reviewChoices{}, err
 	}

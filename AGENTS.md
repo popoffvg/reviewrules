@@ -10,7 +10,7 @@ reviewrules reviews a git diff against the rules in `.reviewrules/` and in the e
 |---|---|
 | `main.go` | the user config case, `--print-config`, the backend choice (API backend, built-in plugin, or exec plugin), the summary and the exit code |
 | `internal/reviewsettings` | the config files: the repo settings `.reviewrules/settings.toml` (`RepoSettings`) over the global settings `settings.toml` next to the user config (same keys), and the user config `~/.config/reviewrules/config.toml` with its `[local]` and `[ci]` cases (`UserConfig`). `ConfigKeys()` is the key table: one row per struct field (`toml`, `description`, `default-text` tags). It drives the unknown-key and wrong-file checks, `--print-config`, and the docs Config keys table |
-| `internal/reviewcli` | the command line (go-flags): the six flags and `--print-config`; the README Flags table and the `docs/configuration.md` Config keys table that `go generate` writes (`readmetables`) |
+| `internal/reviewcli` | the command line (go-flags): the flags in the README Flags table; the README Flags table and the `docs/configuration.md` Config keys table that `go generate` writes (`readmetables`) |
 | `internal/rulecatalog` | loads the rule folders that `rule_folders` names, the scoped docs, and splits a list rule into one check per item |
 | `internal/ruleset` | the `[[rule_sets]]` entries (`RuleSet`, `RuleSetList`), the git fetch and cache (`FetchRuleSets`); see docs/rule-sets.md |
 | `internal/review` | the run: diff, parent session, rule forks, hypothesis forks, report, cost; the `ReviewForkAgent` interface; the fantasy agent for the API backends |
@@ -31,6 +31,8 @@ The backend is `ReviewForkAgent`. The API backends `openai`, `openrouter`, `anth
 ### Lookup
 
 The user config key `agent = "<name>"` selects an API backend row in `reviewEndpoints()` (`main.go`), else a built-in plugin row in `builtinAgentPlugins()` (`main.go`): `codex`, `claude`, else the exec plugin `<plugin_dir>/reviewrules-agent-<name>` (`agentplugin.FindExecAgentPlugin`).
+
+With `agent` unset, `detectReviewAgent` (`review_agent_detection.go`) picks the one row found on the machine: a plugin row's `binary` in `PATH`, or an endpoint row's `apiKeyEnv` set. None or several is an error. An endpoint row's `model` and `hypothesisModel` fill the unset model keys.
 
 ### Built-in and exec plugins
 
@@ -59,7 +61,7 @@ The user doc is [docs/agent-plugins.md](docs/agent-plugins.md). The protocol and
 The tools are pinned in `mise.toml`; the commands are tasks in `Taskfile.yml`.
 
 ```bash
-mise install                           # Go, task, actionlint, zizmor
+mise install                           # Go, task, actionlint, zizmor, changie
 task setup                             # mise install and a pre-push hook that runs `task check`
 task generate                          # README Flags table and docs/configuration.md Config keys table; a test fails when either is stale
 task build
@@ -68,6 +70,8 @@ task lint                              # golangci-lint: gosec, revive, and the r
 task workflows                         # actionlint and zizmor --offline
 task check                             # all of the above, in CI order
 task live                              # pi and opencode plugin tests against the real CLIs
+task changeset                         # add a changelog entry to .changes/unreleased
+task release-notes VERSION=vX.Y.Z      # batch the entries into .changes/vX.Y.Z.md and CHANGELOG.md
 ```
 
 - Run builds, tests, and lint in the background; they take time.

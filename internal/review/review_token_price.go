@@ -80,13 +80,12 @@ type ReviewCostEstimate struct {
 	UnpricedModels []string               `json:"unpriced_models,omitempty"`
 }
 
-// reviewPartUsages lists each part of a run with the model it runs on.
+// reviewPartUsages lists each part of a run with the model it runs on, and one row per rule fork, whose model its thinking profile picks.
 func reviewPartUsages(report ReviewReport) []ReviewPartCost {
 	hypothesisModel := cmp.Or(report.HypothesisModel, report.Model)
 	checkModel := cmp.Or(report.HypothesisCheckModel, report.Model)
-	return []ReviewPartCost{
+	parts := []ReviewPartCost{
 		{Part: ReviewPartParent, Model: report.Model, Usage: report.ParentUsage, requests: report.ParentRequests},
-		{Part: ReviewPartRules, Model: report.Model, Usage: report.RulesUsage, requests: ruleRequests(report.Rules)},
 		{
 			Part: ReviewPartCorrectness, Model: hypothesisModel,
 			Usage: report.Correctness.GeneratorUsage, requests: report.Correctness.GeneratorRequests,
@@ -96,6 +95,12 @@ func reviewPartUsages(report ReviewReport) []ReviewPartCost {
 			Usage: report.Correctness.CheckUsage, requests: checkRequests(report.Correctness.HypothesisCheck),
 		},
 	}
+	for _, rule := range report.Rules {
+		parts = append(parts, ReviewPartCost{
+			Part: ReviewPartRules, Model: cmp.Or(rule.Model, report.Model), Usage: rule.Usage, requests: rule.Requests,
+		})
+	}
+	return parts
 }
 
 // EstimateReviewCost prices each part on its model and merges the rows of one part on one model.
@@ -160,14 +165,6 @@ func (p ModelTokenPrice) tokensUSD(usage fantasy.Usage) float64 {
 		float64(usage.CacheReadTokens)*p.CachedInput +
 		float64(usage.CacheCreationTokens)*p.CacheWrite +
 		float64(usage.OutputTokens)*p.Output) / 1e6
-}
-
-func ruleRequests(rules []RuleCheckResult) []fantasy.Usage {
-	var requests []fantasy.Usage
-	for _, rule := range rules {
-		requests = append(requests, rule.Requests...)
-	}
-	return requests
 }
 
 func checkRequests(checks []HypothesisCheck) []fantasy.Usage {

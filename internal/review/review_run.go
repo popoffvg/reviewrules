@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
+	"github.com/popoffvg/reviewrules/internal/digest"
 	"github.com/popoffvg/reviewrules/internal/prompts"
 	"github.com/popoffvg/reviewrules/internal/rulecatalog"
 	"github.com/popoffvg/reviewrules/internal/ruleset"
@@ -20,25 +22,30 @@ type ReviewRunConfig struct {
 	IncludeWorktree bool
 	MaxDiffBytes    int
 	ModelName       string
-	// Profiles replace the model of an action when their If holds for the diff; see chooseActions.
-	Profiles            []ReviewProfile
+	// DiffProfiles replace the model of an action when their If holds for the diff; see chooseActions.
+	DiffProfiles        []DiffProfile
 	HypothesisModelName string
+	GeneratorBackend    string
 	// HypothesisCheckModelName answers each hypothesis; empty uses ModelName.
 	HypothesisCheckModelName string
 	ReasoningEffort          string
 	// RuleReasoningEffort overrides ReasoningEffort for the rule forks; empty keeps ReasoningEffort.
 	RuleReasoningEffort string
-	Parallel            int
-	ParentMaxSteps      int
-	ForkMaxSteps        int
-	CorrectnessEnabled  bool
-	HypothesisCacheDir  string
+	// RuleProfiles maps a rule's thinking profile to the settings that replace the rule fork settings; a missing profile keeps them.
+	RuleProfiles       map[rulecatalog.ThinkingProfile]ForkSettings
+	Parallel           int
+	ParentMaxSteps     int
+	ForkMaxSteps       int
+	CorrectnessEnabled bool
+	HypothesisCacheDir string
 	// RuleFolders are the rule folder names that the repo settings add to .reviewrules.
 	RuleFolders []string
 	// RuleSets are the fetched rule sets, in the order of the rule_sets list.
 	RuleSets []ruleset.RuleSetCheckout
 	// Prompts is the text of this run. An empty set uses the built-in prompts.
 	Prompts prompts.Set
+	// RunContext are the --context notes; the parent prompt quotes them after the rule set instructions.
+	RunContext []string
 }
 
 // RunReview loads the rules and the diff, runs the parent session once, then runs every
@@ -115,40 +122,74 @@ func RunReview(
 	if text.ReviewSystem == "" {
 		text = prompts.Default()
 	}
-	parent, err := agent.StartParentSession(ctx, text.ParentSession(prompts.ParentSessionInput{
+	parent := prompts.ParentSessionInput{
 		Instructions:        catalog.Instructions,
 		RuleSetInstructions: ruleSetInstructions(catalog.RuleSetInstructions),
+		RunContext:          cfg.RunContext,
 		Docs:                docs,
 		Base:                diff.Base,
-		ChangedFiles:        diff.ChangedFiles,
-		Patch:               diff.Patch,
-	}), parentSettings)
+	}
+	review := hypothesisReview{config: cfg, diff: diff, ignorePatterns: catalog.IgnorePatterns}
+	// A new --context note keeps the cached work; keepsNotes redoes the work done under a note that is gone.
+	cacheParent := parent
+	cacheParent.RunContext = nil
+	review.contextDigest = digest.SHA256Hex(text.ReviewSystem + "\x00" + text.ParentSession(cacheParent))
+	hasLightRule := slices.ContainsFunc(rules, func(rule rulecatalog.ReviewRule) bool {
+		return rule.Profile == rulecatalog.ThinkingProfileLight
+	})
+	var hunkReview ruleHunkReview
+	if hasLightRule {
+		hunkReview = loadRuleHunkReview(ctx, logger, review, text)
+	}
+	parent.ChangedFiles = diff.ChangedFiles
+	parent.Patch = diff.Patch
+	parentReply, err := agent.StartParentSession(ctx, text.ParentSession(parent), parentSettings)
 	if err != nil {
 		return report, err
 	}
-	report.ParentUsage, report.ParentRequests = parent.Usage, parent.Requests
-	logger.Info("review parent session done", "usage", parent.Usage.String())
+	report.ParentUsage, report.ParentRequests = parentReply.Usage, parentReply.Requests
+	logger.Info("review parent session done", "usage", parentReply.Usage.String())
 
 	limit := make(chan struct{}, max(cfg.Parallel, 1))
 	var wait sync.WaitGroup
+	var lock sync.Mutex
 	report.Rules = make([]RuleCheckResult, len(rules))
+	hunkVerdicts := make([]map[string]cachedHunkVerdict, len(rules))
 	for index, rule := range rules {
 		wait.Go(func() {
-			limit <- struct{}{}
-			defer func() { <-limit }()
-			check := CheckRuleInFork(ctx, agent, ruleSettings, rule, text)
-			logger.Info("review rule fork done", "rule", rule.ID, "verdict", check.Verdict, "usage", check.Usage.String())
+			settings := ruleSettings.withProfile(cfg.RuleProfiles[rule.Profile])
+			// A light rule runs on a model with no reasoning budget: one verdict over the whole diff names only the first hit.
+			// Its hunk forks take their own slots of limit.
+			var check RuleCheckResult
+			if rule.Profile == rulecatalog.ThinkingProfileLight {
+				check, hunkVerdicts[index] = hunkReview.check(ctx, agent, limit, settings, rule)
+			} else {
+				limit <- struct{}{}
+				check = CheckRuleInFork(ctx, agent, settings, rule, text)
+				<-limit
+			}
+			logger.Info("review rule fork done", "rule", rule.ID, "profile", rule.Profile, "model", check.Model, "verdict", check.Verdict, "usage", check.Usage.String())
 			report.Rules[index] = check
 		})
 	}
 
+	report.Correctness.Enabled = cfg.CorrectnessEnabled
 	if cfg.CorrectnessEnabled {
 		wait.Go(func() {
-			hypotheses := hypothesisReview{config: cfg, diff: diff, ignorePatterns: catalog.IgnorePatterns, text: text}
-			report.Correctness = hypotheses.run(ctx, logger, agent, limit, generatorSettings, checkSettings)
+			checks, spent, err := review.checkedHypotheses(ctx, logger, agent, limit, generatorSettings, checkSettings, text)
+			lock.Lock()
+			report.Correctness.GeneratorUsage, report.Correctness.GeneratorRequests = spent.Usage, spent.Requests
+			if err != nil {
+				report.Correctness.GeneratorError = err.Error()
+			}
+			report.Correctness.HypothesisCheck = checks
+			lock.Unlock()
 		})
 	}
 	wait.Wait()
+	if hasLightRule {
+		hunkReview.save(ctx, hunkVerdicts)
+	}
 
 	for _, rule := range report.Rules {
 		report.RulesUsage = AddUsage(report.RulesUsage, rule.Usage)
@@ -157,7 +198,7 @@ func RunReview(
 		report.Correctness.CheckUsage = AddUsage(report.Correctness.CheckUsage, check.Usage)
 	}
 	report.Correctness.Usage = AddUsage(report.Correctness.GeneratorUsage, report.Correctness.CheckUsage)
-	report.TotalUsage = AddUsage(AddUsage(parent.Usage, report.RulesUsage), report.Correctness.Usage)
+	report.TotalUsage = AddUsage(AddUsage(parentReply.Usage, report.RulesUsage), report.Correctness.Usage)
 	return report, nil
 }
 

@@ -10,9 +10,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"charm.land/fantasy"
@@ -50,6 +52,11 @@ func runReviewRules() int {
 		return 2
 	}
 	options := commandLine.Flags
+	err = reviewcli.CheckContextNotes(options.Context)
+	if err != nil {
+		logger.Error("reviewrules context note invalid", "error", err)
+		return 2
+	}
 
 	root, err := filepath.Abs(options.Repo)
 	if err != nil {
@@ -62,6 +69,12 @@ func runReviewRules() int {
 		logger.Error("reviewrules config load failed", "error", err)
 		return 2
 	}
+	agentDefaults, err := detectReviewAgent(config.User, machineAgentProbe(), options.Config, userCase)
+	if err != nil {
+		logger.Error("reviewrules agent detection failed", "error", err)
+		return 2
+	}
+	config = config.WithAgentDefaults(agentDefaults)
 	ruleSetCacheDir, err := ruleset.RuleSetCacheDir()
 	if err != nil && len(config.Repo.RuleSets) > 0 {
 		logger.Error("reviewrules rule set cache dir failed", "error", err)
@@ -107,6 +120,20 @@ func runReviewRules() int {
 		logger.Error("reviewrules rule set fetch failed", "error", err)
 		return 2
 	}
+	err = checkRuleDirNamesAreFree(config.Repo.RuleSets, userConfig.RuleDirs)
+	if err != nil {
+		logger.Error("reviewrules rule dir name duplicate", "error", err)
+		return 2
+	}
+	localRuleSets, skippedRuleDirs, err := ruleset.LocalRuleSets(root, userConfig.RuleDirs)
+	if err != nil {
+		logger.Error("reviewrules rule dir load failed", "error", err)
+		return 2
+	}
+	if len(skippedRuleDirs) > 0 {
+		logger.Info("reviewrules rule dirs skipped: no .reviewrules/config.json", "dirs", skippedRuleDirs)
+	}
+	ruleSets = append(ruleSets, localRuleSets...)
 	var hypothesisCacheDir string
 	if config.Repo.Correctness {
 		home, homeErr := os.UserHomeDir()
@@ -122,19 +149,22 @@ func runReviewRules() int {
 		IncludeWorktree:          options.Worktree,
 		MaxDiffBytes:             config.Repo.MaxDiffBytes,
 		ModelName:                userConfig.Model,
-		Profiles:                 userConfig.Profiles,
+		DiffProfiles:             userConfig.DiffProfiles,
 		HypothesisModelName:      userConfig.HypothesisModel,
+		GeneratorBackend:         string(userConfig.Agent),
 		HypothesisCheckModelName: userConfig.HypothesisCheckModel,
 		ReasoningEffort:          userConfig.ReasoningEffort,
 		RuleReasoningEffort:      userConfig.RuleReasoningEffort,
+		RuleProfiles:             userConfig.Profiles,
 		RuleFolders:              config.Repo.RuleFolders,
 		RuleSets:                 ruleSets,
 		Parallel:                 userConfig.Parallel,
 		ParentMaxSteps:           userConfig.ParentSteps,
 		ForkMaxSteps:             userConfig.ForkSteps,
 		CorrectnessEnabled:       config.Repo.Correctness,
-		Prompts:                  agentPrompts,
 		HypothesisCacheDir:       hypothesisCacheDir,
+		Prompts:                  agentPrompts,
+		RunContext:               options.Context,
 	})
 	if err != nil {
 		logger.Error("reviewrules run failed", "error", err)
@@ -169,11 +199,24 @@ func runReviewRules() int {
 		for _, reason := range reasons {
 			_, _ = fmt.Fprintln(summaryOut, "  - "+reason)
 		}
+		_, _ = fmt.Fprintln(summaryOut, "\n"+findingDisputeHint)
 	}
 	if len(reasons) > 0 {
 		return 1
 	}
 	return 0
+}
+
+// checkRuleDirNamesAreFree refuses a rule dir whose name a rule set of the repo settings already has,
+// also when the rule dir folder is missing.
+func checkRuleDirNamesAreFree(repoSets ruleset.RuleSetList, ruleDirs map[string]string) error {
+	for _, name := range slices.Sorted(maps.Keys(ruleDirs)) {
+		isTaken := slices.ContainsFunc(repoSets, func(set ruleset.RuleSet) bool { return set.Name == name })
+		if isTaken {
+			return fmt.Errorf("rule dir name %q is also the name of a rule set of the repo settings", name)
+		}
+	}
+	return nil
 }
 
 // newReviewForkAgentFactory picks the backend the user config names: an API backend, then a built-in
@@ -218,19 +261,35 @@ func cachedRuleSetCommits(cacheDir string, sets ruleset.RuleSetList) map[string]
 }
 
 // builtinAgentPlugin is one row of the agent plugins compiled into reviewrules.
+// The binary column is the CLI the plugin runs; agent detection looks it up in PATH. model and
+// hypothesisModel are the defaults when the user config sets none; empty runs the CLI's own default.
 type builtinAgentPlugin struct {
-	agent     reviewsettings.ReviewAgentKind
-	newPlugin func(settings reviewsettings.UserConfig) agentplugin.AgentPlugin
+	agent           reviewsettings.ReviewAgentKind
+	binary          func(settings reviewsettings.UserConfig) string
+	model           string
+	hypothesisModel string
+	newPlugin       func(settings reviewsettings.UserConfig) agentplugin.AgentPlugin
 }
 
 func builtinAgentPlugins() []builtinAgentPlugin {
 	return []builtinAgentPlugin{
-		{agent: reviewsettings.ReviewAgentKindCodex, newPlugin: func(s reviewsettings.UserConfig) agentplugin.AgentPlugin {
-			return codexplugin.NewCodexAgentPlugin(s.CodexBinary)
-		}},
-		{agent: reviewsettings.ReviewAgentKindClaude, newPlugin: func(s reviewsettings.UserConfig) agentplugin.AgentPlugin {
-			return claudeplugin.NewClaudeAgentPlugin(s.ClaudeBinary)
-		}},
+		{
+			agent:  reviewsettings.ReviewAgentKindCodex,
+			binary: func(s reviewsettings.UserConfig) string { return s.CodexBinary },
+			newPlugin: func(s reviewsettings.UserConfig) agentplugin.AgentPlugin {
+				return codexplugin.NewCodexAgentPlugin(s.CodexBinary)
+			},
+		},
+		{
+			agent:  reviewsettings.ReviewAgentKindClaude,
+			binary: func(s reviewsettings.UserConfig) string { return s.ClaudeBinary },
+			// A named model keeps the cost estimate: the built-in price table has sonnet.
+			model:           "sonnet",
+			hypothesisModel: "sonnet",
+			newPlugin: func(s reviewsettings.UserConfig) agentplugin.AgentPlugin {
+				return claudeplugin.NewClaudeAgentPlugin(s.ClaudeBinary)
+			},
+		},
 	}
 }
 
@@ -274,13 +333,23 @@ func newEndpointAgentFactory(
 }
 
 // reviewEndpoint is one row of the API backends the fantasy agent code serves.
+// Agent detection finds an endpoint when its apiKeyEnv is set. model and hypothesisModel are the
+// defaults when the user config sets none.
 type reviewEndpoint struct {
-	agent       reviewsettings.ReviewAgentKind
-	baseURL     string
-	apiKeyEnv   string
-	newProvider func(baseURL, apiKey string) (fantasy.Provider, error)
-	callOptions func(promptCacheKey string) review.FantasyCallOptions
+	agent           reviewsettings.ReviewAgentKind
+	baseURL         string
+	apiKeyEnv       string
+	newProvider     func(baseURL, apiKey string) (fantasy.Provider, error)
+	callOptions     func(promptCacheKey string) review.FantasyCallOptions
+	model           string
+	hypothesisModel string
 }
+
+// The default models of the OpenAI-compatible API backends, when the user config sets none.
+const (
+	endpointDefaultModel           = "gpt-6-luna"
+	endpointDefaultHypothesisModel = "gpt-6.1-sol"
+)
 
 // reviewEndpoints lists the API backends; an empty baseURL means the settings' base_url.
 // apiKeyEnv holds the name of an environment variable, not a key.
@@ -289,18 +358,22 @@ func reviewEndpoints() []reviewEndpoint {
 		{ //nolint:gosec // G101: apiKeyEnv is a variable name, not a credential
 			agent: reviewsettings.ReviewAgentKindFantasy, baseURL: "", apiKeyEnv: "LITELLM_API_KEY",
 			newProvider: newOpenAICompatProvider, callOptions: liteLLMCallOptions,
+			model: endpointDefaultModel, hypothesisModel: endpointDefaultHypothesisModel,
 		},
 		{ //nolint:gosec // G101: apiKeyEnv is a variable name, not a credential
 			agent: reviewsettings.ReviewAgentKindOpenAI, baseURL: "https://api.openai.com/v1", apiKeyEnv: "OPENAI_API_KEY",
 			newProvider: newOpenAICompatProvider, callOptions: openAICallOptions,
+			model: endpointDefaultModel, hypothesisModel: endpointDefaultHypothesisModel,
 		},
 		{ //nolint:gosec // G101: apiKeyEnv is a variable name, not a credential
 			agent: reviewsettings.ReviewAgentKindOpenRouter, baseURL: "https://openrouter.ai/api/v1", apiKeyEnv: "OPENROUTER_API_KEY",
 			newProvider: newOpenAICompatProvider, callOptions: openAICallOptions,
+			model: endpointDefaultModel, hypothesisModel: endpointDefaultHypothesisModel,
 		},
 		{ //nolint:gosec // G101: apiKeyEnv is a variable name, not a credential
 			agent: reviewsettings.ReviewAgentKindAnthropic, baseURL: "https://api.anthropic.com", apiKeyEnv: "ANTHROPIC_API_KEY",
 			newProvider: newAnthropicProvider, callOptions: anthropicCallOptions,
+			model: "claude-haiku-5-5", hypothesisModel: "claude-opus-5-5",
 		},
 	}
 }
@@ -344,6 +417,10 @@ func usageTokens(usage fantasy.Usage) string {
 // jsonToStdout is the --json-out value that sends the JSON report to stdout.
 const jsonToStdout = "-"
 
+// findingDisputeHint ends a failed summary: the agent that reads it learns how to answer a finding that is wrong or by design.
+const findingDisputeHint = `A finding that is by design or wrong: run again with --context "<file:line>: <why the finding does not apply, with the line that proves it>". ` +
+	`Repeat the flag for each finding. The reviewer checks each note against the code, so fix a real defect instead of explaining it away.`
+
 // reviewJSONTarget returns where the JSON report goes: the --json-out value, stdout when CI=true
 // and the flag is unset, or "" for no JSON (a local run prints only the summary).
 func reviewJSONTarget(jsonOutPath string, ciEnv string) string {
@@ -374,8 +451,12 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 		fmt.Fprintf(&out, "WARN   hypothesis generator gave no answer: %s\n", report.Correctness.GeneratorError)
 	}
 	for _, check := range report.Correctness.HypothesisCheck {
-		fmt.Fprintf(&out, "%-9s %-8s %s %s — %s\n", check.Verdict, check.BugPriority, check.Slug, check.At, check.Question)
+		fmt.Fprintf(&out, "%-9s %s %s — %s\n", check.Verdict, check.Slug, check.At, check.Question)
+		if check.ReusedFrom != "" {
+			fmt.Fprintf(&out, "          reused from %s: judged in an earlier run, and the files it cites are unchanged\n", shortCommitID(check.ReusedFrom))
+		}
 		if check.Verdict == review.HypothesisVerdictConfirmed {
+			fmt.Fprintf(&out, "          priority: %s\n", check.BugPriority)
 			fmt.Fprintf(&out, "          input that breaks it: %s\n", check.Scenario)
 			for _, evidence := range check.Evidence {
 				fmt.Fprintf(&out, "          evidence: %s\n", evidence)
@@ -383,6 +464,9 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 			if check.Edit != "" {
 				fmt.Fprintf(&out, "          fix: %s\n", check.Edit)
 			}
+		}
+		if check.Verdict == review.HypothesisVerdictUnsure {
+			fmt.Fprintf(&out, "          missing: %s\n", check.UndecidedReason())
 		}
 	}
 	fmt.Fprintf(&out, "usage: total %s\n", usageTokens(report.TotalUsage))
@@ -398,4 +482,10 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 		fmt.Fprintf(&out, "cost estimate: %s has no price; add a prices.%q table to the user config\n", model, model)
 	}
 	_, _ = fmt.Fprint(target, out.String())
+}
+
+// shortCommitID cuts a commit id to the 12 characters a summary line shows.
+func shortCommitID(commit string) string {
+	const shownLength = 12
+	return commit[:min(len(commit), shownLength)]
 }

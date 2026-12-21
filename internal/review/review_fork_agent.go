@@ -1,6 +1,7 @@
 package review
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -31,11 +32,21 @@ type ReviewForkAgent interface {
 type ReviewForkAgentFactory func(promptCacheKey string) ReviewForkAgent
 
 // ForkSettings selects the model, the reasoning effort, and the tool-call budget of one call.
-// An empty Model or ReasoningEffort uses the backend's default.
+// An empty Model or ReasoningEffort uses the backend's default. In a thinking profile of the user
+// config, an empty field keeps the value of the rule forks.
 type ForkSettings struct {
-	Model           string
-	ReasoningEffort string
-	MaxSteps        int
+	Model           string `json:"model,omitempty"            toml:"model,omitempty"`
+	ReasoningEffort string `json:"reasoning_effort,omitempty" toml:"reasoning_effort,omitempty"`
+	MaxSteps        int    `json:"fork_steps,omitempty"       toml:"fork_steps,omitzero"`
+}
+
+// withProfile gives the settings of a rule fork: each non-empty field of profile replaces the base value.
+func (base ForkSettings) withProfile(profile ForkSettings) ForkSettings {
+	return ForkSettings{
+		Model:           cmp.Or(profile.Model, base.Model),
+		ReasoningEffort: cmp.Or(profile.ReasoningEffort, base.ReasoningEffort),
+		MaxSteps:        cmp.Or(profile.MaxSteps, base.MaxSteps),
+	}
 }
 
 // ForkReply is the last text a fork wrote, its usage, and the id AppendToFork takes.
@@ -48,10 +59,10 @@ type ForkReply struct {
 	Requests []fantasy.Usage
 }
 
-// withRetry adds the usage of a retry turn to the fork's usage.
-func (r ForkReply) withRetry(retry ForkReply) ForkReply {
-	r.Usage = AddUsage(r.Usage, retry.Usage)
-	r.Requests = append(slices.Clone(r.Requests), retry.Requests...)
+// plus adds the usage and the requests of more, for example a retry turn of the same fork.
+func (r ForkReply) plus(more ForkReply) ForkReply {
+	r.Usage = AddUsage(r.Usage, more.Usage)
+	r.Requests = append(slices.Clone(r.Requests), more.Requests...)
 	return r
 }
 
@@ -72,7 +83,7 @@ func forkReplyJSON(
 	retrySettings := settings
 	retrySettings.MaxSteps = 1
 	retry, err := agent.AppendToFork(ctx, fork.ForkID, retryPrompt, retrySettings)
-	spent := fork.withRetry(retry)
+	spent := fork.plus(retry)
 	if err != nil {
 		return spent, fork.Text, fmt.Errorf("fork JSON retry failed: %w", err)
 	}

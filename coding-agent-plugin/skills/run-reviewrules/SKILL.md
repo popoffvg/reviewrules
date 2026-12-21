@@ -5,7 +5,7 @@ description: Run reviewrules on a git diff and act on its verdicts — install i
 
 # Run reviewrules
 
-reviewrules checks a git diff against the rules in `.reviewrules/` at the repo root, and in the other rule folders that `rule_folders` in `.reviewrules/settings.toml` names. reviewrules has five flags: `--config`, `--repo`, `--base`, `--worktree`, `--json-out`, plus `--print-config`. Every other choice is a key in the repo settings `.reviewrules/settings.toml` or in the user config `~/.config/reviewrules/config.toml`. Every key, its file, its default, and full examples are in `docs/configuration.md`; this skill does not list them.
+reviewrules checks a git diff against the rules in `.reviewrules/` at the repo root, and in the other rule folders that `rule_folders` in `.reviewrules/settings.toml` names. The flags are in the Flags table in the reviewrules `README.md`. When a run fails on a finding that is by design or wrong, run again with `--context "<file:line>: <why>"`; the reviewer checks the note against the code. Every other choice is a key in the repo settings `.reviewrules/settings.toml` or in the user config `~/.config/reviewrules/config.toml`. Every key, its file, its default, and full examples are in `docs/configuration.md`; this skill does not list them.
 
 ## Steps
 
@@ -36,7 +36,7 @@ reviewrules checks a git diff against the rules in `.reviewrules/` at the repo r
 ## Summary lines
 
 - `PASS`, `FAIL`, or `WARN` per rule check, with the severity and the rule id. Under a `FAIL`, each finding is `file:line — message`. `WARN` means the model gave no answer; it fails the run only with `fail_on_unanswered = true` in the repo settings.
-- `CONFIRMED`, `REFUTED`, or `UNSURE` per correctness hypothesis. A `CONFIRMED` result shows the bug priority, the input that breaks the code, the evidence, and the fix. Confirmed bugs at or above `fail_on_bug_priority` fail the run. The default is `high`.
+- `CONFIRMED`, `REFUTED`, or `UNSURE` per correctness hypothesis. A `CONFIRMED` line shows the input that breaks the code, the evidence, and the fix. A `CONFIRMED` hypothesis fails the run at or above `fail_on_bug_priority`. An `UNSURE` line is a hypothesis that its recheck fork could not decide; it fails the run, and its `missing:` line names the gap. Decide it yourself from the code: read the line at `at` and every caller up to the entry point.
 - `usage:` for the total, then one `usage:` line per part (`parent`, `rules`, `correctness`) and model with its cost, then `cost estimate: total`. A model with no price asks for a `prices."<model>"` table in the user config.
 
 A `FAIL` below `fail_on` (default `medium`) does not fail the run. Report it, but do not block on it.

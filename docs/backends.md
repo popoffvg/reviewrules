@@ -46,7 +46,7 @@ model = "openai/gpt-6-luna"
 hypothesis_model = "openai/gpt-6.1-sol"
 ```
 
-For the Anthropic API, run the parent session and the rule forks on Haiku, and write the hypotheses with Opus through a [profile](configuration.md#profiles). With no `hypothesis_check` profile and an empty `hypothesis_check_model`, the checker runs on Haiku too and reads the parent's prompt cache:
+For the Anthropic API, run the parent session and the rule forks on Haiku, and write the hypotheses with Opus through a [diff profile](configuration.md#diff-profiles). With no `hypothesis_check` diff profile and an empty `hypothesis_check_model`, the checker runs on Haiku too and reads the parent's prompt cache:
 
 ```toml
 [local]
@@ -54,13 +54,13 @@ agent = "anthropic"
 model = "claude-haiku-5-5"
 reasoning_effort = "medium"
 
-[[local.profiles]]
+[[local.diff_profiles]]
 action = "hypothesis"
 model = "claude-opus-5-5"
 reasoning_effort = "medium"
 ```
 
-On a 172 KB diff of one Go repository, the parent session and the rule forks cost $0.07 on Haiku and $0.74 on Sonnet; with every Haiku request at its price above 100,000 tokens they would cost $0.28. Sonnet's findings were more precise there: Haiku gave no line number for 15 of its 37 findings, and Sonnet gave one for all 16 of its own. To trade cost for that precision, add a `rules` profile with an `if` on `diff_bytes` above the Haiku one. A cache belongs to one model, so the Opus generator writes the parent's history to the cache once more; on that diff the write cost about $0.49. On 5 KB and 19 KB diffs, a Sonnet generator confirmed as many hypotheses as Opus at half the cost or less; on the 172 KB diff Opus confirmed 5 and Sonnet 1.
+On a 172 KB diff of one Go repository, the parent session and the rule forks cost $0.07 on Haiku and $0.74 on Sonnet; with every Haiku request at its price above 100,000 tokens they would cost $0.28. Sonnet's findings were more precise there: Haiku gave no line number for 15 of its 37 findings, and Sonnet gave one for all 16 of its own. To trade cost for that precision, add a `rules` diff profile with an `if` on `diff_bytes` above the Haiku one. A cache belongs to one model, so the Opus generator writes the parent's history to the cache once more; on that diff the write cost about $0.49. On 5 KB and 19 KB diffs, a Sonnet generator confirmed as many hypotheses as Opus at half the cost or less; on the 172 KB diff Opus confirmed 5 and Sonnet 1.
 
 These are example configurations. Model availability depends on your account and provider. Local CLI backends use their own authentication; subscription runs consume the plan allowance. Review costs shown by reviewrules are token-based estimates.
 

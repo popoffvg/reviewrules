@@ -46,8 +46,11 @@ func (r ReviewReport) ReviewFailed(failOn rulecatalog.Severity, failOnBugPriorit
 	return len(r.ReviewFailureReasons(failOn, failOnBugPriority, failOnUnanswered)) > 0
 }
 
-// ReviewFailureReasons lists results that meet the rule severity or bug priority threshold.
-// Unanswered rule checks and generator errors can fail the review when failOnUnanswered is true.
+// ReviewFailureReasons lists one line per check that fails the run: a FAIL rule at or above
+// failOn, a CONFIRMED hypothesis with its slug and the input that breaks the code, or a
+// hypothesis that is still UNSURE after its own recheck fork. An unanswered check (an ERROR rule or a generator error) is a
+// warning, because a cheap model sometimes skips the answer format; failOnUnanswered makes it
+// fail under the same severity bar as a FAIL.
 func (r ReviewReport) ReviewFailureReasons(failOn rulecatalog.Severity, failOnBugPriority BugPriority, failOnUnanswered bool) []string {
 	var reasons []string
 	for _, rule := range r.Rules {
@@ -64,11 +67,12 @@ func (r ReviewReport) ReviewFailureReasons(failOn rulecatalog.Severity, failOnBu
 	if failOnUnanswered && r.Correctness.Enabled && r.Correctness.GeneratorError != "" {
 		reasons = append(reasons, "hypothesis generator gave no answer: "+r.Correctness.GeneratorError)
 	}
-	bugPriorityThreshold := failOnBugPriority.orHigh().rank()
 	for _, check := range r.Correctness.HypothesisCheck {
-		priority := check.BugPriority.orHigh()
-		if check.Verdict == HypothesisVerdictConfirmed && priority.rank() >= bugPriorityThreshold {
-			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority): %s", check.Slug, check.At, priority, check.Scenario))
+		if check.Verdict == HypothesisVerdictConfirmed && check.BugPriority.orHigh().rank() >= failOnBugPriority.orHigh().rank() {
+			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority): %s", check.Slug, check.At, check.BugPriority.orHigh(), check.Scenario))
+		}
+		if check.Verdict == HypothesisVerdictUnsure {
+			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is undecided after the recheck: %s Missing: %s", check.Slug, check.At, check.Question, check.UndecidedReason()))
 		}
 	}
 	return reasons
