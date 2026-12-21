@@ -36,7 +36,11 @@ Skip a temporary CI failure when the job reports it and one cheap, safe retry re
 Check the input source, repeated work, and persistent effects before treating a retry as cheap.
 Apply service expectations to a CI change when its effects reach a deployed service or a persistent runner.
 Each place the code may be wrong becomes one yes/no question whose YES is a defect. Write it only when you can name a plausible input and a material consequence for that component or its callers.
-At most 10. Prefer a silent wrong result over a loud failure. Merge two questions about one code path.
+At most 10. Prefer a silent wrong result over a loud failure.
+One question names one input and one wrong result, in at most 25 words.
+Do not join two defects with "or" or "and". Write two questions, or drop the weaker one.
+Do not write the cause in the question. The checker finds the cause.
+Use an input that a normal caller or user sends. Name the actor for any other input.
 Use only the diff already in the conversation. Do not open a file. Do not answer the questions; other agents will.
 Give each question a short kebab-case slug that names the suspected defect. Leave line numbers and commit hashes out of the slug.
 Reply with one json block and nothing else.

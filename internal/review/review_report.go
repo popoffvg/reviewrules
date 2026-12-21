@@ -68,7 +68,7 @@ func (r ReviewReport) ReviewFailureReasons(failOn rulecatalog.Severity, failOnBu
 	for _, check := range r.Correctness.HypothesisCheck {
 		priority := check.BugPriority.orHigh()
 		if check.Verdict == HypothesisVerdictConfirmed && priority.rank() >= bugPriorityThreshold {
-			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority): %s Input that breaks it: %s", check.ID, check.At, priority, check.Question, check.Scenario))
+			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority): %s", check.Slug, check.At, priority, check.Scenario))
 		}
 	}
 	return reasons

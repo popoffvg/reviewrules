@@ -81,18 +81,17 @@ func TestReviewFailureReasonsNameTheHypothesis(t *testing.T) {
 	report := ReviewReport{Correctness: CorrectnessReport{
 		Enabled: true,
 		HypothesisCheck: []HypothesisCheck{
-			{Hypothesis: Hypothesis{ID: "H2", At: "lease.go:84", Question: "Does cleanup release another writer's lease?"}, Verdict: HypothesisVerdictConfirmed, Scenario: "lease taken over before Stat"},
-			{Hypothesis: Hypothesis{ID: "H3", At: "lease.go:90", Question: "refuted one"}, Verdict: HypothesisVerdictRefuted},
+			{Hypothesis: Hypothesis{ID: "H2", Slug: "cleanup-releases-foreign-lease", At: "lease.go:84", Question: "Does cleanup release another writer's lease?"}, Verdict: HypothesisVerdictConfirmed, Scenario: "lease taken over before Stat"},
+			{Hypothesis: Hypothesis{ID: "H3", Slug: "refuted-one", At: "lease.go:90", Question: "refuted one"}, Verdict: HypothesisVerdictRefuted},
 		},
 	}}
 	reasons := report.ReviewFailureReasons(rulecatalog.SeverityMedium, BugPriorityHigh, false)
 	if len(reasons) != 1 {
-		t.Fatalf("reasons = %v, want one for H2", reasons)
+		t.Fatalf("reasons = %v, want one for cleanup-releases-foreign-lease", reasons)
 	}
-	for _, part := range []string{"H2", "lease.go:84", "high priority", "Does cleanup release another writer's lease?", "lease taken over before Stat"} {
-		if !strings.Contains(reasons[0], part) {
-			t.Errorf("reason %q does not name %q", reasons[0], part)
-		}
+	want := "hypothesis cleanup-releases-foreign-lease at lease.go:84 is confirmed (high priority): lease taken over before Stat"
+	if reasons[0] != want {
+		t.Errorf("reason = %q, want %q", reasons[0], want)
 	}
 }
 

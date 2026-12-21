@@ -374,7 +374,7 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 		fmt.Fprintf(&out, "WARN   hypothesis generator gave no answer: %s\n", report.Correctness.GeneratorError)
 	}
 	for _, check := range report.Correctness.HypothesisCheck {
-		fmt.Fprintf(&out, "%-9s %-8s %s %s — %s\n", check.Verdict, check.BugPriority, check.ID, check.At, check.Question)
+		fmt.Fprintf(&out, "%-9s %-8s %s %s — %s\n", check.Verdict, check.BugPriority, check.Slug, check.At, check.Question)
 		if check.Verdict == review.HypothesisVerdictConfirmed {
 			fmt.Fprintf(&out, "          input that breaks it: %s\n", check.Scenario)
 			for _, evidence := range check.Evidence {

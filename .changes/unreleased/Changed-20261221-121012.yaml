@@ -1,0 +1,3 @@
+kind: Changed
+body: Write each correctness hypothesis as one short question with one input and one wrong result, and name a confirmed hypothesis by its slug in the failure reasons
+time: 2026-12-21T12:10:12.000000+01:00
