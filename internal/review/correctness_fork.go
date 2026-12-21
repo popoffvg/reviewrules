@@ -2,6 +2,7 @@ package review
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"charm.land/fantasy"
@@ -25,6 +26,8 @@ const (
 // Hypothesis is one yes/no question about the diff; YES means a defect at At.
 type Hypothesis struct {
 	ID       string `json:"id"`
+	Slug     string `json:"slug,omitempty"`
+	Commit   string `json:"commit,omitempty"`
 	Hunt     string `json:"hunt"`
 	At       string `json:"at"`
 	Question string `json:"question"`
@@ -35,13 +38,14 @@ type Hypothesis struct {
 // An error leaves the verdict UNSURE: a failed check never counts as a defect.
 type HypothesisCheck struct {
 	Hypothesis
-	Verdict  HypothesisVerdict `json:"verdict"`
-	Evidence []string          `json:"evidence"`
-	Scenario string            `json:"scenario,omitempty"`
-	Edit     string            `json:"edit,omitempty"`
-	Error    string            `json:"error,omitempty"`
-	Usage    fantasy.Usage     `json:"usage"`
-	Requests []fantasy.Usage   `json:"requests,omitempty"`
+	Verdict     HypothesisVerdict `json:"verdict"`
+	BugPriority BugPriority       `json:"bug_priority,omitempty"`
+	Evidence    []string          `json:"evidence"`
+	Scenario    string            `json:"scenario,omitempty"`
+	Edit        string            `json:"edit,omitempty"`
+	Error       string            `json:"error,omitempty"`
+	Usage       fantasy.Usage     `json:"usage"`
+	Requests    []fantasy.Usage   `json:"requests,omitempty"`
 }
 
 type hypothesisListReply struct {
@@ -49,10 +53,11 @@ type hypothesisListReply struct {
 }
 
 type hypothesisCheckReply struct {
-	Verdict  HypothesisVerdict `json:"verdict"`
-	Evidence []string          `json:"evidence"`
-	Scenario string            `json:"scenario"`
-	Edit     string            `json:"edit"`
+	Verdict     HypothesisVerdict `json:"verdict"`
+	BugPriority json.RawMessage   `json:"bug_priority"`
+	Evidence    []string          `json:"evidence"`
+	Scenario    string            `json:"scenario"`
+	Edit        string            `json:"edit"`
 }
 
 // GenerateHypothesesInFork forks the parent session to write at most maxHypotheses questions.
@@ -60,9 +65,10 @@ func GenerateHypothesesInFork(
 	ctx context.Context,
 	agent ReviewForkAgent,
 	settings ForkSettings,
+	prompt string,
 	text prompts.Set,
 ) ([]Hypothesis, ForkReply, error) {
-	fork, err := agent.ForkParentSession(ctx, text.HypothesisGenerator, settings)
+	fork, err := agent.ForkParentSession(ctx, prompt, settings)
 	if err != nil {
 		return nil, ForkReply{}, fmt.Errorf("hypothesis generator fork failed: %w", err)
 	}
@@ -72,16 +78,8 @@ func GenerateHypothesesInFork(
 		return nil, spent, fmt.Errorf("hypothesis generator reply: %w", err)
 	}
 	hypotheses := reply.Hypotheses
-	if len(hypotheses) == 0 {
-		return nil, spent, fmt.Errorf("hypothesis generator reply: hypotheses list is empty")
-	}
 	if len(hypotheses) > maxHypotheses {
 		hypotheses = hypotheses[:maxHypotheses]
-	}
-	for index := range hypotheses {
-		if hypotheses[index].ID == "" {
-			hypotheses[index].ID = fmt.Sprintf("H%d", index+1)
-		}
 	}
 	return hypotheses, spent, nil
 }
@@ -121,6 +119,7 @@ func CheckHypothesesInFork(
 		items[index] = prompts.HypothesisCheckItem{
 			ID:       hypothesis.ID,
 			Hunt:     hypothesis.Hunt,
+			Commit:   hypothesis.Commit,
 			At:       hypothesis.At,
 			Question: hypothesis.Question,
 			Look:     hypothesis.Look,
@@ -175,6 +174,9 @@ func applyHypothesisVerdict(check *HypothesisCheck, reply hypothesisCheckReply) 
 		check.Error = "CONFIRMED without a scenario; downgraded to UNSURE"
 	}
 	if check.Verdict == HypothesisVerdictConfirmed {
+		var priority BugPriority
+		_ = json.Unmarshal(reply.BugPriority, &priority)
+		check.BugPriority = priority.orHigh()
 		check.Scenario = reply.Scenario
 		check.Edit = reply.Edit
 	}

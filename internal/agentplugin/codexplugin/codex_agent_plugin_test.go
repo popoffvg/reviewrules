@@ -13,6 +13,25 @@ import (
 	"github.com/popoffvg/reviewrules/internal/agentplugin"
 )
 
+func TestCodexUsageMatchesSessionPerRequestTotals(t *testing.T) {
+	// From a real reviewrules run: parent bg/20261101-192133-jzz8/out.log last turn.completed,
+	// fork bg/20261101-192206-ezud/out.log last turn.completed. Codex session
+	// token_usage_record sums for the fork thread match these deltas, not the fork cumulative line.
+	plugin, repoRoot := codexFixture(t, map[string]string{
+		"parent": codexEvents("parent", 109791, 93440, 1325, 126),
+		"fork":   codexEvents("fork", 194029, 141184, 2446, 753),
+	})
+	_, err := plugin.RunOperation(t.Context(), agentplugin.OperationStartParent, agentplugin.PluginRequest{
+		RepoRoot: repoRoot, Prompt: "parent",
+	})
+	require.NoError(t, err)
+	reply, err := plugin.RunOperation(t.Context(), agentplugin.OperationFork, agentplugin.PluginRequest{
+		RepoRoot: repoRoot, Prompt: "fork", SessionID: "parent",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, usage(36494, 47744, 1121, 627), reply.Usage)
+}
+
 func TestCodexUsageCountsOnlyTheOperation(t *testing.T) {
 	plugin, repoRoot := codexFixture(t, map[string]string{
 		"parent": codexEvents("parent", 109791, 93440, 1325, 126),

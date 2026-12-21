@@ -43,6 +43,7 @@ A CI job writes this file next to the user config that it passes with `--config`
 |---|---|---|---|
 | `rule_folders` | `.reviewrules/settings.toml` | `[]` | more rule folder names, searched like .reviewrules in every directory; .reviewrules wins, then list order |
 | `fail_on` | `.reviewrules/settings.toml` | `"medium"` | lowest rule severity whose FAIL fails the run: low, medium, high |
+| `fail_on_bug_priority` | `.reviewrules/settings.toml` | `"high"` | lowest confirmed bug priority that fails the run: low, high, critical |
 | `fail_on_unanswered` | `.reviewrules/settings.toml` | `false` | fail the run when a rule at or above fail_on, or the hypothesis generator, gives no answer |
 | `correctness` | `.reviewrules/settings.toml` | `true` | run the hypothesis generator and one checker fork per hypothesis |
 | `max_diff_bytes` | `.reviewrules/settings.toml` | `300000` | refuse a diff larger than this |
@@ -72,6 +73,7 @@ A full `.reviewrules/settings.toml`:
 ```toml
 rule_folders = [".team-rules"]
 fail_on = "medium"
+fail_on_bug_priority = "high"
 fail_on_unanswered = false
 correctness = true
 max_diff_bytes = 300000
@@ -85,6 +87,7 @@ ref = "v1.4.0"
 - reviewrules searches each name in `rule_folders` in every directory, the same way it searches `.reviewrules`: at the root and in each nested folder. When one directory has more than one rule folder, only one is used: `.reviewrules` first, then the names in the order of the list.
 - A repo can have only `.reviewrules/settings.toml` and keep its rules in `.team-rules/config.json`.
 - A name in `rule_folders` that is empty, `.`, or that contains `/`, `\`, or `..` is an error: each item MUST be one folder name.
+- Set `fail_on_bug_priority = "low"` to fail the review for any confirmed bug. Set it to `"critical"` to fail only for critical bugs.
 - `correctness = false` turns off the correctness check (the hypothesis generator and its checker forks).
 
 ## Rule sets

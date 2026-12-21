@@ -155,6 +155,8 @@ func (p *CodexAgentPlugin) runCodex(
 		case event.Type == "item.completed" && event.Item.Type == "agent_message":
 			reply.Text = event.Item.Text
 		case event.Type == "turn.completed":
+			// Codex reports cumulative thread totals on every turn.completed, including inherited
+			// history on fork and resume. Subtract the prior snapshot (fork baseline is request.SessionID).
 			next := codexCumulativeFromEvent(event)
 			reply.Usage = addPluginUsage(reply.Usage, prev.delta(next))
 			prev = next

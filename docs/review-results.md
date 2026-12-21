@@ -8,17 +8,17 @@ The terminal summary lists each rule check with its severity and rule ID:
 | `FAIL` | The check reports findings, each with `file:line` and a message. |
 | `WARN` | The model gave no usable answer. The JSON rule verdict is `ERROR`. |
 
-Correctness hypotheses get `CONFIRMED`, `REFUTED`, or `UNSURE`. A confirmed hypothesis includes the input that breaks the code, evidence lines, and a proposed fix. Treat findings as review evidence to inspect.
+Correctness hypotheses get `CONFIRMED`, `REFUTED`, or `UNSURE`. A confirmed hypothesis includes the bug priority, the input that breaks the code, evidence lines, and a proposed fix. The priority is `critical`, `high`, or `low`. If the checker supplies no valid priority for a confirmed bug, reviewrules assigns `high`.
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | `0` | The review passed its configured policy. |
-| `1` | A rule failed at or above `fail_on`, a correctness hypothesis was confirmed, or `fail_on_unanswered` made an unanswered check fail. |
+| `1` | A rule failed at or above `fail_on`, a confirmed bug met `fail_on_bug_priority`, or `fail_on_unanswered` made an unanswered check fail. |
 | `2` | The tool could not run, for example because of invalid config, a missing backend, or an oversized diff. |
 
-`fail_on` defaults to `medium`. An unanswered rule or hypothesis generator error is a warning by default. With `fail_on_unanswered = true`, unanswered rules at or above `fail_on` and generator errors fail the review. The final `Review failed because:` section names the reasons.
+`fail_on` defaults to `medium`. `fail_on_bug_priority` defaults to `high`, so confirmed low-priority bugs appear in the report and allow the review to pass. An unanswered rule or hypothesis generator error is a warning by default. With `fail_on_unanswered = true`, unanswered rules at or above `fail_on` and generator errors fail the review. The final `Review failed because:` section names the reasons.
 
 ## Usage and cost
 
@@ -37,8 +37,10 @@ With `CI=true` and no `--json-out`, the report goes to stdout. Whenever JSON tak
 
 The correctness usage is available as `correctness.generator_usage`, `correctness.check_usage`, and `correctness.usage`. `cost_estimate.per_part_usd.correctness` holds its cost. `cost_estimate.parts` has one row per part and model. `total_usage` and `cost_estimate.total_usd` cover the whole run.
 
+The report's `commit` identifies the current review. Each hypothesis has a `slug` and a `commit` that identifies when the generator first wrote it. Each confirmed hypothesis has a `bug_priority` field.
+
 ## Correctness check
 
-The correctness check runs by default. One generator fork writes up to 10 yes/no questions about bugs the diff could cause. Each question gets a separate checker fork, which reads the parent session rather than the generator's history.
+The correctness check runs by default. The generator writes up to 10 new yes/no questions about defects the diff could cause. Each earlier or new question gets a separate checker fork from the current parent session.
 
-This adds up to 11 forks. Choose the generator and checker models separately with `hypothesis_model` and `hypothesis_check_model`. To turn correctness off, set `correctness = false` in `.reviewrules/settings.toml`. See [how a run works](how-a-run-works.md) for the full sequence.
+Choose the generator and checker models separately with `hypothesis_model` and `hypothesis_check_model`. To turn correctness off, set `correctness = false` in `.reviewrules/settings.toml`. See [the hypothesis cache](how-a-run-works.md#hypothesis-cache) for when a run can skip generation.

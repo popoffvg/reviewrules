@@ -51,13 +51,28 @@ tasks:
       - zizmor --offline .github/workflows
 
   check:
-    desc: Everything CI runs, in CI order
+    desc: Generate docs, build, test, lint, and check workflows
     cmds:
       - task: generate
       - task: build
       - task: test
       - task: lint
       - task: workflows
+
+  changeset:
+    desc: Add a changelog entry
+    env:
+      CI: "false"
+    cmds:
+      - changie new
+
+  release-notes:
+    desc: Write release notes for VERSION or let Changie select it
+    env:
+      CHANGELOG_VERSION: '{{.VERSION | default "auto"}}'
+    cmds:
+      - changie batch "$CHANGELOG_VERSION"
+      - changie merge
 
   install:
     desc: Install reviewrules into $(go env GOPATH)/bin

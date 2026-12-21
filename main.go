@@ -107,6 +107,15 @@ func runReviewRules() int {
 		logger.Error("reviewrules rule set fetch failed", "error", err)
 		return 2
 	}
+	var hypothesisCacheDir string
+	if config.Repo.Correctness {
+		home, homeErr := os.UserHomeDir()
+		if homeErr != nil {
+			logger.Warn("hypothesis cache home unavailable", "error", homeErr)
+		} else {
+			hypothesisCacheDir = filepath.Join(home, ".reviewrules", "cache")
+		}
+	}
 	report, err := review.RunReview(ctx, logger, newAgent, review.ReviewRunConfig{
 		RepoRoot:                 root,
 		Base:                     options.Base,
@@ -125,6 +134,7 @@ func runReviewRules() int {
 		ForkMaxSteps:             userConfig.ForkSteps,
 		CorrectnessEnabled:       config.Repo.Correctness,
 		Prompts:                  agentPrompts,
+		HypothesisCacheDir:       hypothesisCacheDir,
 	})
 	if err != nil {
 		logger.Error("reviewrules run failed", "error", err)
@@ -153,7 +163,7 @@ func runReviewRules() int {
 		}
 	}
 	printReviewSummary(summaryOut, report)
-	reasons := report.ReviewFailureReasons(failOn, config.Repo.FailOnUnanswered)
+	reasons := report.ReviewFailureReasons(failOn, config.Repo.FailOnBugPriority, config.Repo.FailOnUnanswered)
 	if len(reasons) > 0 {
 		_, _ = fmt.Fprintln(summaryOut, "\nReview failed because:")
 		for _, reason := range reasons {
@@ -364,7 +374,7 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 		fmt.Fprintf(&out, "WARN   hypothesis generator gave no answer: %s\n", report.Correctness.GeneratorError)
 	}
 	for _, check := range report.Correctness.HypothesisCheck {
-		fmt.Fprintf(&out, "%-9s %s %s — %s\n", check.Verdict, check.ID, check.At, check.Question)
+		fmt.Fprintf(&out, "%-9s %-8s %s %s — %s\n", check.Verdict, check.BugPriority, check.ID, check.At, check.Question)
 		if check.Verdict == review.HypothesisVerdictConfirmed {
 			fmt.Fprintf(&out, "          input that breaks it: %s\n", check.Scenario)
 			for _, evidence := range check.Evidence {

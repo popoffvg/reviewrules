@@ -120,13 +120,14 @@ func TestLoadReviewConfigRepoSettings(t *testing.T) {
 	writeConfigFile(t, filepath.Join(repo, ".reviewrules", "settings.toml"), `
 rule_folders = [".team-rules"]
 fail_on = "high"
+fail_on_bug_priority = "low"
 correctness = false
 `)
 	config, err := LoadReviewConfig(filepath.Join(t.TempDir(), "none.toml"), UserConfigCaseLocal, repo)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := RepoSettings{RuleFolders: []string{".team-rules"}, FailOn: "high", Correctness: false, MaxDiffBytes: 300_000}
+	want := RepoSettings{RuleFolders: []string{".team-rules"}, FailOn: "high", FailOnBugPriority: review.BugPriorityLow, Correctness: false, MaxDiffBytes: 300_000}
 	if !reflect.DeepEqual(config.Repo, want) {
 		t.Fatalf("repo settings = %+v; want %+v", config.Repo, want)
 	}
@@ -149,6 +150,7 @@ func TestLoadReviewConfigRejectsBadKeys(t *testing.T) {
 		{name: "backslash", repo: `rule_folders = ["a\\b"]`, wantErr: "bad rule folder name"},
 		{name: "parent-dir", repo: `rule_folders = [".."]`, wantErr: "bad rule folder name"},
 		{name: "empty-name", repo: `rule_folders = [""]`, wantErr: "bad rule folder name"},
+		{name: "invalid-bug-priority", repo: `fail_on_bug_priority = "medium"`, wantErr: `invalid fail_on_bug_priority "medium"`, wantSource: "settings.toml"},
 		{name: "empty-agent", user: "[local]\nagent = \"\"", wantErr: "user config agent is empty"},
 		{name: "rule-set-unknown-field", repo: "[[rule_sets]]\nname = \"go\"\nurl = \"file:///x\"\nref = \"v1\"\nbranch = \"main\"", wantErr: `rule set entry invalid: [[rule_sets]] entry 1 (name "go"): unknown field "branch"`, wantSource: "settings.toml"},
 		{name: "rule-set-missing-ref", repo: "[[rule_sets]]\nname = \"go\"\nurl = \"file:///x\"", wantErr: `rule set entry invalid: [[rule_sets]] entry 1 (name "go"): field "ref" missing`, wantSource: "settings.toml"},

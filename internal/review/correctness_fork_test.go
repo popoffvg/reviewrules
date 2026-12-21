@@ -8,18 +8,6 @@ import (
 	"github.com/popoffvg/reviewrules/internal/prompts"
 )
 
-func TestGenerateHypothesesRejectsAnEmptyList(t *testing.T) {
-	_, _, err := GenerateHypothesesInFork(
-		t.Context(),
-		scriptForkAgent{text: `{"hypotheses": []}`},
-		ForkSettings{},
-		prompts.Default(),
-	)
-	if err == nil || !strings.Contains(err.Error(), "hypotheses list is empty") {
-		t.Fatalf("error = %v; want hypotheses list is empty", err)
-	}
-}
-
 func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	ledger := []Hypothesis{
 		{ID: "H1", At: "a.go:1", Question: "Does the last second overflow?"},
@@ -63,6 +51,7 @@ func TestGenerateHypothesesKeepsOneHypothesis(t *testing.T) {
 		t.Context(),
 		scriptForkAgent{text: `{"hypotheses": [{"id": "H1", "hunt": "Boundaries", "at": "a.go:1", "question": "Does the last second overflow?", "look": "snapid.go"}]}`},
 		ForkSettings{},
+		prompts.HypothesisGenerator(prompts.HypothesisGeneratorInput{}),
 		prompts.Default(),
 	)
 	if err != nil {

@@ -32,6 +32,7 @@ type ReviewRunConfig struct {
 	ParentMaxSteps      int
 	ForkMaxSteps        int
 	CorrectnessEnabled  bool
+	HypothesisCacheDir  string
 	// RuleFolders are the rule folder names that the repo settings add to .reviewrules.
 	RuleFolders []string
 	// RuleSets are the fetched rule sets, in the order of the rule_sets list.
@@ -71,6 +72,7 @@ func RunReview(
 		return report, err
 	}
 	report.ChangedFiles = diff.ChangedFiles
+	report.Commit = diff.Head
 	if len(diff.ChangedFiles) == 0 {
 		return report, fmt.Errorf("review diff is empty between %s and HEAD", cfg.Base)
 	}
@@ -129,7 +131,6 @@ func RunReview(
 
 	limit := make(chan struct{}, max(cfg.Parallel, 1))
 	var wait sync.WaitGroup
-	var lock sync.Mutex
 	report.Rules = make([]RuleCheckResult, len(rules))
 	for index, rule := range rules {
 		wait.Go(func() {
@@ -141,30 +142,10 @@ func RunReview(
 		})
 	}
 
-	report.Correctness.Enabled = cfg.CorrectnessEnabled
 	if cfg.CorrectnessEnabled {
 		wait.Go(func() {
-			limit <- struct{}{}
-			hypotheses, spent, err := GenerateHypothesesInFork(ctx, agent, generatorSettings, text)
-			<-limit
-			lock.Lock()
-			report.Correctness.GeneratorUsage, report.Correctness.GeneratorRequests = spent.Usage, spent.Requests
-			if err != nil {
-				report.Correctness.GeneratorError = err.Error()
-			}
-			lock.Unlock()
-			logger.Info("review hypothesis generator done", "hypotheses", len(hypotheses), "usage", spent.Usage.String())
-
-			var checks []HypothesisCheck
-			if err == nil {
-				limit <- struct{}{}
-				checks = CheckHypothesesInFork(ctx, agent, checkSettings, hypotheses, text)
-				<-limit
-				logger.Info("review hypothesis ledger done", "hypotheses", len(checks))
-			}
-			lock.Lock()
-			report.Correctness.HypothesisCheck = checks
-			lock.Unlock()
+			hypotheses := hypothesisReview{config: cfg, diff: diff, ignorePatterns: catalog.IgnorePatterns, text: text}
+			report.Correctness = hypotheses.run(ctx, logger, agent, limit, generatorSettings, checkSettings)
 		})
 	}
 	wait.Wait()

@@ -73,3 +73,11 @@ task live                              # pi and opencode plugin tests against th
 - Run builds, tests, and lint in the background; they take time.
 - `internal/agentplugin/testdata/reviewrules-agent-fixed` is the test exec plugin. Tests set `BG_HOME` to a temp dir, so `launch.Run` writes its task logs there.
 - Code rules: comments only where the code needs clarification; a doc is at most 60 words; a file is named after its concept; a table of similar items is one declarative table plus one reader loop.
+
+## Changelog and commits
+
+- Run `task changeset` before you commit a user-visible change. Add one entry per distinct change. Stage the entry with the commit that makes the change.
+- Use `Added` for a new feature and `Fixed` for a bug fix. Check the [kinds and version rules](.changie.yaml) for other changes.
+- Write one sentence from the user's view. Omit the final period.
+- CI checks that each pull request adds a file under `.changes/unreleased/`. Use the `skip-changelog` label for changes with no user-visible effect or for release pull requests that batch entries.
+- Run `task release-notes VERSION=vX.Y.Z` to batch entries for a release. Commit the generated notes and the consumed entries with the release. Use the same version for the tag.

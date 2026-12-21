@@ -2,11 +2,15 @@
 
 Answer every row. A row you skip is not an answer. Yes means that row's code has the defect. A different defect is not yours; leave it out.
 The diff is already in the conversation. Do not open a file or search when the line at At is in that diff. Open a file only when that line is absent and the verdict depends on it.
+A row from an earlier commit may point to code that moved: find it with the current diff and the symbols in Look. If the current review diff removes the suspect change or leaves it outside the review, return REFUTED and cite the current diff or code.
 Do not write the steps. Reply with one json block and nothing else.
 
 {{range .Hypotheses}}
 Id: {{.ID}}
 Hunt: {{.Hunt}}
+{{- if .Commit}}
+Question first written at commit: {{.Commit}}
+{{- end}}
 At: {{.At}}
 Question: {{.Question}}
 Look: {{.Look}}
@@ -17,7 +21,18 @@ Verdicts:
 - REFUTED: you quote the line that shows the defect is not there.
 - UNSURE: the diff does not contain the line, or the evidence does not decide it. Name what is missing.
 
-One verdict per id. scenario and edit are for CONFIRMED only:
+For CONFIRMED, assign one bug priority based on the wrong result and its impact.
+- critical: the defect can cause permanent data loss, expose sensitive data, or stop a critical service.
+- high: the defect can cause a wrong result, an operation failure, or a service disruption with significant user impact.
+- low: the defect has limited user impact, such as a minor display error or a small delay.
+
+Trace one normal retry from the caller. Cite where the caller sees the failure and how the retry obtains the required inputs.
+Check which steps repeat, what state survives, and whether the first attempt caused lasting harm.
+Assign low if the only impact is one short, safe retry with little work and no manual repair.
+Use configured limits, recorded durations, or the work each step performs to assess cost. Do not invent timing or assume recovery.
+If retry cost is unknown, say so and assign priority from the demonstrated impact.
+
+One verdict per id. bug_priority, scenario, and edit are for CONFIRMED only:
 ```json
-{"verdicts": [{"id": "H1", "verdict": "CONFIRMED or REFUTED or UNSURE", "evidence": ["file:line — code as written — what it shows"], "scenario": "input -> wrong result", "edit": "file:line — the change that fixes it"}]}
+{"verdicts": [{"id": "H1", "verdict": "CONFIRMED or REFUTED or UNSURE", "bug_priority": "critical or high or low", "evidence": ["file:line — code as written — what it shows"], "scenario": "input -> wrong result", "edit": "file:line — the change that fixes it"}]}
 ```

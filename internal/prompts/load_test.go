@@ -12,7 +12,7 @@ func TestLoadEmptyDirKeepsEmbeddedPrompts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if set.ReviewSystem != ReviewSystem || set.HypothesisGenerator != HypothesisGenerator {
+	if set.ReviewSystem != ReviewSystem || set.generator != hypothesisGeneratorTemplate {
 		t.Fatal("empty prompts_dir changed an embedded prompt")
 	}
 	got := set.RuleCheck(RuleCheckInput{ID: "r1", Severity: "high", Text: "do the thing"})

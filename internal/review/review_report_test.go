@@ -39,8 +39,38 @@ func TestReviewFailed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tc.report.ReviewFailed(rulecatalog.SeverityMedium, tc.failOnUnanswered)
+			got := tc.report.ReviewFailed(rulecatalog.SeverityMedium, BugPriorityHigh, tc.failOnUnanswered)
 			if got != tc.want {
+				t.Fatalf("ReviewFailed = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestReviewFailedUsesBugPriorityThreshold(t *testing.T) {
+	cases := []struct {
+		name      string
+		priority  BugPriority
+		threshold BugPriority
+		want      bool
+	}{
+		{"low-passes-default", BugPriorityLow, BugPriorityHigh, false},
+		{"high-fails-default", BugPriorityHigh, BugPriorityHigh, true},
+		{"critical-fails-default", BugPriorityCritical, BugPriorityHigh, true},
+		{"low-fails-at-low-threshold", BugPriorityLow, BugPriorityLow, true},
+		{"high-passes-critical-threshold", BugPriorityHigh, BugPriorityCritical, false},
+		{"critical-fails-at-critical-threshold", BugPriorityCritical, BugPriorityCritical, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			report := ReviewReport{Correctness: CorrectnessReport{
+				Enabled: true,
+				HypothesisCheck: []HypothesisCheck{
+					{Verdict: HypothesisVerdictConfirmed, BugPriority: tc.priority},
+					{Verdict: HypothesisVerdictRefuted, BugPriority: BugPriorityCritical},
+				},
+			}}
+			if got := report.ReviewFailed(rulecatalog.SeverityMedium, tc.threshold, false); got != tc.want {
 				t.Fatalf("ReviewFailed = %v, want %v", got, tc.want)
 			}
 		})
@@ -55,11 +85,11 @@ func TestReviewFailureReasonsNameTheHypothesis(t *testing.T) {
 			{Hypothesis: Hypothesis{ID: "H3", At: "lease.go:90", Question: "refuted one"}, Verdict: HypothesisVerdictRefuted},
 		},
 	}}
-	reasons := report.ReviewFailureReasons(rulecatalog.SeverityMedium, false)
+	reasons := report.ReviewFailureReasons(rulecatalog.SeverityMedium, BugPriorityHigh, false)
 	if len(reasons) != 1 {
 		t.Fatalf("reasons = %v, want one for H2", reasons)
 	}
-	for _, part := range []string{"H2", "lease.go:84", "Does cleanup release another writer's lease?", "lease taken over before Stat"} {
+	for _, part := range []string{"H2", "lease.go:84", "high priority", "Does cleanup release another writer's lease?", "lease taken over before Stat"} {
 		if !strings.Contains(reasons[0], part) {
 			t.Errorf("reason %q does not name %q", reasons[0], part)
 		}
