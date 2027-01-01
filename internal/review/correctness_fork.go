@@ -33,14 +33,17 @@ type Hypothesis = hypothesis.ReviewHypothesis
 // An error leaves the verdict UNSURE: a failed check never counts as a defect.
 type HypothesisCheck struct {
 	Hypothesis
-	Verdict     HypothesisVerdict `json:"verdict"`
-	BugPriority BugPriority       `json:"bug_priority,omitempty"`
-	Evidence    []string          `json:"evidence"`
-	Scenario    string            `json:"scenario,omitempty"`
-	Edit        string            `json:"edit,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	Usage       fantasy.Usage     `json:"usage"`
-	Requests    []fantasy.Usage   `json:"requests,omitempty"`
+	Verdict HypothesisVerdict `json:"verdict"`
+	// FailsRun is set by ReviewReport.MarkFailures.
+	FailsRun    bool            `json:"fails_run"`
+	BugPriority BugPriority     `json:"bug_priority,omitempty"`
+	Likelihood  BugLikelihood   `json:"likelihood,omitempty"`
+	Evidence    []string        `json:"evidence"`
+	Scenario    string          `json:"scenario,omitempty"`
+	Edit        string          `json:"edit,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Usage       fantasy.Usage   `json:"usage"`
+	Requests    []fantasy.Usage `json:"requests,omitempty"`
 	// ReusedFrom is the commit of the earlier run that judged this verdict; empty when this run judged it.
 	ReusedFrom string `json:"reused_from,omitempty"`
 }
@@ -69,6 +72,7 @@ func hypothesisGeneratorPrompt(text prompts.Set, input prompts.HypothesisGenerat
 type hypothesisCheckReply struct {
 	Verdict     HypothesisVerdict `json:"verdict"`
 	BugPriority BugPriority       `json:"bug_priority,omitempty"`
+	Likelihood  BugLikelihood     `json:"likelihood,omitempty"`
 	Evidence    []string          `json:"evidence"`
 	Scenario    string            `json:"scenario"`
 	Edit        string            `json:"edit"`
@@ -230,6 +234,7 @@ func applyHypothesisVerdict(check *HypothesisCheck, reply hypothesisCheckReply) 
 	}
 	if check.Verdict == HypothesisVerdictConfirmed {
 		check.BugPriority = reply.BugPriority.orHigh()
+		check.Likelihood = reply.Likelihood.orLikely()
 		check.Scenario = reply.Scenario
 		check.Edit = reply.Edit
 	}

@@ -126,10 +126,15 @@ func (reuse verdictReuse) reusedCheck(hypothesis Hypothesis) (HypothesisCheck, b
 	if !diffed || citesChangedFile(hypothesis.At, verdict.Evidence, changed) {
 		return HypothesisCheck{}, false
 	}
+	likelihood := verdict.Likelihood
+	if verdict.Verdict == HypothesisVerdictConfirmed {
+		likelihood = likelihood.orLikely()
+	}
 	return HypothesisCheck{
 		Hypothesis:  hypothesis,
 		Verdict:     verdict.Verdict,
 		BugPriority: verdict.BugPriority,
+		Likelihood:  likelihood,
 		Evidence:    verdict.Evidence,
 		Scenario:    verdict.Scenario,
 		Edit:        verdict.Edit,
@@ -182,8 +187,8 @@ func (reuse verdictReuse) verdictsToCache(checks []HypothesisCheck) map[string]c
 		case check.Error == "":
 			verdicts[key] = cachedVerdict{
 				hypothesisCheckReply: hypothesisCheckReply{
-					Verdict: check.Verdict, BugPriority: check.BugPriority, Evidence: check.Evidence,
-					Scenario: check.Scenario, Edit: check.Edit,
+					Verdict: check.Verdict, BugPriority: check.BugPriority, Likelihood: check.Likelihood,
+					Evidence: check.Evidence, Scenario: check.Scenario, Edit: check.Edit,
 				},
 				JudgedAt:    reuse.head,
 				Notes:       reuse.notes,

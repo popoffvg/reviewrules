@@ -10,7 +10,7 @@ import (
 	"github.com/popoffvg/reviewrules/internal/rulecatalog"
 )
 
-func TestReviewFailed(t *testing.T) {
+func TestReviewFailureReasonsUnderTheDefaultGate(t *testing.T) {
 	rule := func(verdict RuleVerdict, severity rulecatalog.Severity) RuleCheckResult {
 		return RuleCheckResult{RuleID: "r", Verdict: verdict, Severity: severity}
 	}
@@ -40,39 +40,11 @@ func TestReviewFailed(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := tc.report.ReviewFailed(rulecatalog.SeverityMedium, BugPriorityHigh, tc.failOnUnanswered)
-			if got != tc.want {
-				t.Fatalf("ReviewFailed = %v, want %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestReviewFailedUsesBugPriorityThreshold(t *testing.T) {
-	cases := []struct {
-		name      string
-		priority  BugPriority
-		threshold BugPriority
-		want      bool
-	}{
-		{"low-passes-default", BugPriorityLow, BugPriorityHigh, false},
-		{"high-fails-default", BugPriorityHigh, BugPriorityHigh, true},
-		{"critical-fails-default", BugPriorityCritical, BugPriorityHigh, true},
-		{"low-fails-at-low-threshold", BugPriorityLow, BugPriorityLow, true},
-		{"high-passes-critical-threshold", BugPriorityHigh, BugPriorityCritical, false},
-		{"critical-fails-at-critical-threshold", BugPriorityCritical, BugPriorityCritical, true},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			report := ReviewReport{Correctness: CorrectnessReport{
-				Enabled: true,
-				HypothesisCheck: []HypothesisCheck{
-					{Verdict: HypothesisVerdictConfirmed, BugPriority: tc.priority},
-					{Verdict: HypothesisVerdictRefuted, BugPriority: BugPriorityCritical},
-				},
-			}}
-			if got := report.ReviewFailed(rulecatalog.SeverityMedium, tc.threshold, false); got != tc.want {
-				t.Fatalf("ReviewFailed = %v, want %v", got, tc.want)
+			gate := compileFailGate(t, DefaultFailCondition)
+			gate.FailsUnanswered = tc.failOnUnanswered
+			reasons := tc.report.MarkFailures(gate).ReviewFailureReasons()
+			if got := len(reasons) > 0; got != tc.want {
+				t.Fatalf("review failed = %v, want %v; reasons: %v", got, tc.want, reasons)
 			}
 		})
 	}
@@ -86,11 +58,11 @@ func TestReviewFailureReasonsNameTheHypothesis(t *testing.T) {
 			{Hypothesis: Hypothesis{ID: "H3", Slug: "refuted-one", At: "lease.go:90", Question: "refuted one"}, Verdict: HypothesisVerdictRefuted},
 		},
 	}}
-	reasons := report.ReviewFailureReasons(rulecatalog.SeverityMedium, BugPriorityHigh, false)
+	reasons := report.MarkFailures(compileFailGate(t, DefaultFailCondition)).ReviewFailureReasons()
 	if len(reasons) != 1 {
 		t.Fatalf("reasons = %v, want one for cleanup-releases-foreign-lease", reasons)
 	}
-	want := "hypothesis cleanup-releases-foreign-lease at lease.go:84 is confirmed (high priority): lease taken over before Stat"
+	want := "hypothesis cleanup-releases-foreign-lease at lease.go:84 is confirmed (high priority, likely): lease taken over before Stat"
 	if reasons[0] != want {
 		t.Errorf("reason = %q, want %q", reasons[0], want)
 	}
@@ -103,7 +75,7 @@ func TestReviewFailureReasonsFailAnUndecidedHypothesis(t *testing.T) {
 			{Hypothesis: Hypothesis{ID: "H4", Slug: "nil-token-acks-every-notification", At: "ack.go:12", Question: "Does a nil token ack every notification?"}, Verdict: HypothesisVerdictUnsure, Evidence: []string{"the caller of ackBelow is in a vendored module"}},
 		},
 	}}
-	reasons := report.ReviewFailureReasons(rulecatalog.SeverityMedium, BugPriorityHigh, false)
+	reasons := report.MarkFailures(compileFailGate(t, DefaultFailCondition)).ReviewFailureReasons()
 	if len(reasons) != 1 {
 		t.Fatalf("reasons = %v, want one for nil-token-acks-every-notification", reasons)
 	}
@@ -129,5 +101,32 @@ func TestReviewReportJSONSplitsCorrectnessUsage(t *testing.T) {
 		if !strings.Contains(string(encoded), field) {
 			t.Errorf("report JSON has no %s: %s", field, encoded)
 		}
+	}
+}
+
+func TestMarkFailuresSeparatesTheUnlikelyBugInTheJSON(t *testing.T) {
+	report := ReviewReport{Correctness: CorrectnessReport{HypothesisCheck: []HypothesisCheck{
+		{Verdict: HypothesisVerdictConfirmed, BugPriority: BugPriorityHigh, Likelihood: BugLikelihoodUnlikely},
+		{Verdict: HypothesisVerdictConfirmed, BugPriority: BugPriorityHigh, Likelihood: BugLikelihoodLikely},
+	}}}
+
+	marked := report.MarkFailures(compileFailGate(t, "critical || (medium && likely)"))
+
+	encoded, err := json.Marshal(marked.Correctness.HypothesisCheck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var checks []struct {
+		FailsRun bool `json:"fails_run"`
+	}
+	err = json.Unmarshal(encoded, &checks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checks[0].FailsRun || !checks[1].FailsRun {
+		t.Errorf("fails_run = %+v; want only the likely bug", checks)
+	}
+	if report.Correctness.HypothesisCheck[1].FailsRun {
+		t.Error("MarkFailures changed the report it was called on")
 	}
 }

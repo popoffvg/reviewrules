@@ -1,0 +1,3 @@
+kind: Removed
+body: 'The `fail_on_bug_priority` key is gone; write the bug bar in `fail_on`, for example `(rule && medium) || (bug && critical)`'
+time: 2027-01-01T18:00:03.000000+01:00

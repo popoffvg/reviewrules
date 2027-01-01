@@ -36,12 +36,14 @@ type RuleCheckResult struct {
 	Profile  rulecatalog.ThinkingProfile `json:"profile"`
 	Model    string                      `json:"model"`
 	Verdict  RuleVerdict                 `json:"verdict"`
-	Findings []RuleFinding               `json:"findings"`
-	Checks   []RequirementCheck          `json:"checks"`
-	Error    string                      `json:"error,omitempty"`
-	RawReply string                      `json:"raw_reply,omitempty"`
-	Usage    fantasy.Usage               `json:"usage"`
-	Requests []fantasy.Usage             `json:"requests,omitempty"`
+	// FailsRun is set by ReviewReport.MarkFailures.
+	FailsRun bool               `json:"fails_run"`
+	Findings []RuleFinding      `json:"findings"`
+	Checks   []RequirementCheck `json:"checks"`
+	Error    string             `json:"error,omitempty"`
+	RawReply string             `json:"raw_reply,omitempty"`
+	Usage    fantasy.Usage      `json:"usage"`
+	Requests []fantasy.Usage    `json:"requests,omitempty"`
 }
 
 // RequirementCheck is the fork's answer for one atomic requirement of a rule.
