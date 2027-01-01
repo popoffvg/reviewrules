@@ -43,7 +43,7 @@ func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	}
 	reply := `{"verdicts": [` +
 		`{"id": "H1", "verdict": "REFUTED", "evidence": ["a.go:1 — seconds > max — the last second is refused"]},` +
-		`{"id": "H2", "verdict": "CONFIRMED", "bug_priority": "low", "evidence": ["a.go:2 — empty text — read as zero"], "scenario": "empty text -> zero id", "edit": "a.go:2 — reject empty text"}` +
+		`{"id": "H2", "verdict": "CONFIRMED", "bug_priority": "low", "likelihood": "unlikely", "evidence": ["a.go:2 — empty text — read as zero"], "scenario": "empty text -> zero id", "edit": "a.go:2 — reject empty text"}` +
 		`]}`
 	checks := CheckHypothesesInFork(t.Context(), scriptForkAgent{text: reply}, ForkSettings{}, ledger, prompts.Default())
 	if len(checks) != 2 {
@@ -54,6 +54,9 @@ func TestCheckHypothesesReadsTheLedger(t *testing.T) {
 	}
 	if checks[1].BugPriority != BugPriorityLow {
 		t.Fatalf("bug priority = %q", checks[1].BugPriority)
+	}
+	if checks[1].Likelihood != BugLikelihoodUnlikely {
+		t.Fatalf("likelihood = %q; want unlikely", checks[1].Likelihood)
 	}
 	if checks[1].Scenario != "empty text -> zero id" {
 		t.Fatalf("scenario = %q", checks[1].Scenario)

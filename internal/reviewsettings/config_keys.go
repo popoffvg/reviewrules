@@ -121,9 +121,12 @@ func formatConfigValue(value reflect.Value) string {
 	if value.Kind() == reflect.Slice && value.Len() == 0 {
 		return "[]"
 	}
-	encoded, err := json.Marshal(value.Interface())
+	var encoded strings.Builder
+	encoder := json.NewEncoder(&encoded)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value.Interface())
 	if err != nil {
 		return fmt.Sprint(value.Interface())
 	}
-	return string(encoded)
+	return strings.TrimSuffix(encoded.String(), "\n")
 }

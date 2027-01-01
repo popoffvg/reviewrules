@@ -2,10 +2,9 @@ package review
 
 import (
 	"fmt"
+	"slices"
 
 	"charm.land/fantasy"
-
-	"github.com/popoffvg/reviewrules/internal/rulecatalog"
 )
 
 // ReviewReport is the JSON a run writes. Rules skipped by scope are listed by id, not checked.
@@ -31,8 +30,10 @@ type ReviewReport struct {
 
 // CorrectnessReport holds the generator outcome and one check per hypothesis.
 type CorrectnessReport struct {
-	Enabled           bool            `json:"enabled"`
-	GeneratorError    string          `json:"generator_error,omitempty"`
+	Enabled        bool   `json:"enabled"`
+	GeneratorError string `json:"generator_error,omitempty"`
+	// GeneratorFailsRun is set by ReviewReport.MarkFailures.
+	GeneratorFailsRun bool            `json:"generator_fails_run"`
 	GeneratorUsage    fantasy.Usage   `json:"generator_usage"`
 	GeneratorRequests []fantasy.Usage `json:"generator_requests,omitempty"`
 	CheckUsage        fantasy.Usage   `json:"check_usage"`
@@ -41,39 +42,49 @@ type CorrectnessReport struct {
 	HypothesisCheck []HypothesisCheck `json:"hypotheses"`
 }
 
-// ReviewFailed reports whether the run must fail CI; ReviewFailureReasons says why.
-func (r ReviewReport) ReviewFailed(failOn rulecatalog.Severity, failOnBugPriority BugPriority, failOnUnanswered bool) bool {
-	return len(r.ReviewFailureReasons(failOn, failOnBugPriority, failOnUnanswered)) > 0
+// MarkFailures returns the report with FailsRun set on each check that the gate fails.
+func (r ReviewReport) MarkFailures(gate FailGate) ReviewReport {
+	r.Rules = slices.Clone(r.Rules)
+	for index, rule := range r.Rules {
+		r.Rules[index].FailsRun = gate.failsRule(rule)
+	}
+	r.Correctness.HypothesisCheck = slices.Clone(r.Correctness.HypothesisCheck)
+	for index, check := range r.Correctness.HypothesisCheck {
+		r.Correctness.HypothesisCheck[index].FailsRun = gate.failsHypothesis(check)
+	}
+	r.Correctness.GeneratorFailsRun = gate.FailsUnanswered && r.Correctness.Enabled && r.Correctness.GeneratorError != ""
+	return r
 }
 
-// ReviewFailureReasons lists one line per check that fails the run: a FAIL rule at or above
-// failOn, a CONFIRMED hypothesis with its slug and the input that breaks the code, or a
-// hypothesis that is still UNSURE after its own recheck fork. An unanswered check (an ERROR rule or a generator error) is a
-// warning, because a cheap model sometimes skips the answer format; failOnUnanswered makes it
-// fail under the same severity bar as a FAIL.
-func (r ReviewReport) ReviewFailureReasons(failOn rulecatalog.Severity, failOnBugPriority BugPriority, failOnUnanswered bool) []string {
+// ReviewFailureReasons lists one line per check that MarkFailures marked. No reasons means that the run passes.
+func (r ReviewReport) ReviewFailureReasons() []string {
 	var reasons []string
 	for _, rule := range r.Rules {
-		if rule.Severity < failOn {
-			continue
-		}
-		if rule.Verdict == RuleVerdictFail {
-			reasons = append(reasons, fmt.Sprintf("rule %s (%s) failed with %d finding(s)", rule.RuleID, rule.Severity, len(rule.Findings)))
-		}
-		if rule.Verdict == RuleVerdictError && failOnUnanswered {
-			reasons = append(reasons, fmt.Sprintf("rule %s (%s) gave no answer: %s", rule.RuleID, rule.Severity, rule.Error))
+		if rule.FailsRun {
+			reasons = append(reasons, rule.failureReason())
 		}
 	}
-	if failOnUnanswered && r.Correctness.Enabled && r.Correctness.GeneratorError != "" {
+	if r.Correctness.GeneratorFailsRun {
 		reasons = append(reasons, "hypothesis generator gave no answer: "+r.Correctness.GeneratorError)
 	}
 	for _, check := range r.Correctness.HypothesisCheck {
-		if check.Verdict == HypothesisVerdictConfirmed && check.BugPriority.orHigh().rank() >= failOnBugPriority.orHigh().rank() {
-			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority): %s", check.Slug, check.At, check.BugPriority.orHigh(), check.Scenario))
-		}
-		if check.Verdict == HypothesisVerdictUnsure {
-			reasons = append(reasons, fmt.Sprintf("hypothesis %s at %s is undecided after the recheck: %s Missing: %s", check.Slug, check.At, check.Question, check.UndecidedReason()))
+		if check.FailsRun {
+			reasons = append(reasons, check.failureReason())
 		}
 	}
 	return reasons
+}
+
+func (c RuleCheckResult) failureReason() string {
+	if c.Verdict == RuleVerdictError {
+		return fmt.Sprintf("rule %s (%s) gave no answer: %s", c.RuleID, c.Severity, c.Error)
+	}
+	return fmt.Sprintf("rule %s (%s) failed with %d finding(s)", c.RuleID, c.Severity, len(c.Findings))
+}
+
+func (c HypothesisCheck) failureReason() string {
+	if c.Verdict == HypothesisVerdictUnsure {
+		return fmt.Sprintf("hypothesis %s at %s is undecided after the recheck: %s Missing: %s", c.Slug, c.At, c.Question, c.UndecidedReason())
+	}
+	return fmt.Sprintf("hypothesis %s at %s is confirmed (%s priority, %s): %s", c.Slug, c.At, c.BugPriority.orHigh(), c.Likelihood.orLikely(), c.Scenario)
 }

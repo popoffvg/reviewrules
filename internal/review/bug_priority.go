@@ -13,17 +13,15 @@ const (
 )
 
 func (p BugPriority) rank() int {
-	return slices.Index([]BugPriority{BugPriorityLow, BugPriorityHigh, BugPriorityCritical}, p)
-}
-
-// IsValid rejects an empty priority in repo settings.
-func (p BugPriority) IsValid() bool {
-	return p.rank() >= 0
+	return slices.Index(bugPriorities, p)
 }
 
 func (p BugPriority) orHigh() BugPriority {
-	if p.IsValid() {
+	if p.rank() >= 0 {
 		return p
 	}
 	return BugPriorityHigh
 }
+
+// bugPriorities lists the priorities from least to most severe.
+var bugPriorities = []BugPriority{BugPriorityLow, BugPriorityHigh, BugPriorityCritical}

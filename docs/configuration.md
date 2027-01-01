@@ -42,9 +42,8 @@ A CI job writes this file next to the user config that it passes with `--config`
 | Key | File | Default | Meaning |
 |---|---|---|---|
 | `rule_folders` | `.reviewrules/settings.toml` | `[]` | more rule folder names, searched like .reviewrules in every directory; .reviewrules wins, then list order |
-| `fail_on` | `.reviewrules/settings.toml` | `"medium"` | lowest rule severity whose FAIL fails the run: low, medium, high |
-| `fail_on_bug_priority` | `.reviewrules/settings.toml` | `"high"` | lowest confirmed bug priority that fails the run: low, high, critical |
-| `fail_on_unanswered` | `.reviewrules/settings.toml` | `false` | fail the run when a rule at or above fail_on, or the hypothesis generator, gives no answer |
+| `fail_on` | `.reviewrules/settings.toml` | `"medium"` | expr-lang expression that holds for a rule FAIL or a confirmed bug that fails the run, for example critical or (medium and likely); it reads low, medium, high, critical (each also holds for the levels above it), likely, rule, and bug |
+| `fail_on_unanswered` | `.reviewrules/settings.toml` | `false` | fail the run when a rule that fail_on selects, or the hypothesis generator, gives no answer |
 | `correctness` | `.reviewrules/settings.toml` | `true` | run the hypothesis generator and one checker fork per hypothesis |
 | `max_diff_bytes` | `.reviewrules/settings.toml` | `300000` | refuse a diff larger than this |
 | `rule_sets` | `.reviewrules/settings.toml` | `[]` | shared rule sets [[rule_sets]] with name, url, ref; each adds the rules of its root .reviewrules/ as &lt;name&gt;/&lt;rule id&gt; |
@@ -74,8 +73,7 @@ A full `.reviewrules/settings.toml`:
 
 ```toml
 rule_folders = [".team-rules"]
-fail_on = "medium"
-fail_on_bug_priority = "high"
+fail_on = "critical || (medium && likely)"
 fail_on_unanswered = false
 correctness = true
 max_diff_bytes = 300000
@@ -89,8 +87,33 @@ ref = "v1.4.0"
 - reviewrules searches each name in `rule_folders` in every directory, the same way it searches `.reviewrules`: at the root and in each nested folder. When one directory has more than one rule folder, only one is used: `.reviewrules` first, then the names in the order of the list.
 - A repo can have only `.reviewrules/settings.toml` and keep its rules in `.team-rules/config.json`.
 - A name in `rule_folders` that is empty, `.`, or that contains `/`, `\`, or `..` is an error: each item MUST be one folder name.
-- Set `fail_on_bug_priority = "low"` to fail the review for any confirmed bug. Set it to `"critical"` to fail only for critical bugs.
+- `fail_on` is an expression. See [Fail condition](#fail-condition).
 - `correctness = false` turns off the correctness check (the hypothesis generator and its checker forks).
+
+## Fail condition
+
+`fail_on` is an [expr-lang](https://expr-lang.org/docs/language-definition) expression. reviewrules evaluates it for each rule `FAIL` and each `CONFIRMED` bug. When it holds, the finding fails the run. Every other finding stays in the summary and in the JSON report.
+
+| Name | Holds for a rule finding | Holds for a confirmed bug |
+|---|---|---|
+| `low` | every severity | every priority |
+| `medium` | severity `medium` or `high` | priority `high` or `critical`; a bug has no medium priority |
+| `high` | severity `high` | priority `high` or `critical` |
+| `critical` | never | priority `critical` |
+| `likely` | always: the violation is already in the diff | normal use reaches the bug. It is unlikely when it needs a race, a failure at one exact step, a clock error, a reply that the called API does not give, an unusual scale, or a hostile user; write `!likely` to select it. |
+| `rule`, `bug` | `rule` | `bug` |
+
+| `fail_on` | What fails the run |
+|---|---|
+| `"medium"` (the default) | rules from `medium`, and bugs from `high`, likely or not |
+| `"critical or (medium and likely)"` | the same, but an unlikely bug only when it is critical |
+| `"(rule and high) or (bug and critical)"` | high rules and critical bugs |
+
+- `and` and `&&` are the same operator, and so are `or` and `||`.
+- `medium || likely` fails more than `medium`: it also fails every `low` rule finding and every likely `low` bug.
+- An unknown name or an expression that is not a condition stops the run with exit code 2, before any model call.
+- A bug with no valid priority counts as `high`, and a bug with no valid likelihood counts as `likely`.
+- An `UNSURE` hypothesis fails the run under every `fail_on`.
 
 ## Rule sets
 

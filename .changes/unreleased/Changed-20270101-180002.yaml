@@ -1,0 +1,3 @@
+kind: Changed
+body: '`fail_on` is an expression over severity and likelihood, such as `critical || (medium && likely)`; `low`, `medium`, and `high` still work, and now select confirmed bugs too'
+time: 2027-01-01T18:00:02.000000+01:00

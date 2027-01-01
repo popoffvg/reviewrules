@@ -127,7 +127,7 @@ correctness = false
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := RepoSettings{RuleFolders: []string{".team-rules"}, FailOn: "high", FailOnBugPriority: "high", Correctness: false, MaxDiffBytes: 300_000}
+	want := RepoSettings{RuleFolders: []string{".team-rules"}, FailOn: "high", Correctness: false, MaxDiffBytes: 300_000}
 	if !reflect.DeepEqual(config.Repo, want) {
 		t.Fatalf("repo settings = %+v; want %+v", config.Repo, want)
 	}
@@ -146,6 +146,8 @@ func TestLoadReviewConfigRejectsBadKeys(t *testing.T) {
 		{name: "user-repo-key", user: "[ci]\nfail_on = \"low\"", wantErr: `config key misplaced: "fail_on"`, wantSource: "belongs in .reviewrules/settings.toml"},
 		{name: "user-unknown-key", user: "[local]\nagnet = \"x\"", wantErr: `config key unknown: "local.agnet"`},
 		{name: "user-unknown-price-field", user: "[local.prices.x]\ninput_usd = 1.0", wantErr: `config key unknown: "local.prices.x.input_usd"`},
+		{name: "fail-on-unknown-name", repo: `fail_on = "medium || likeliy"`, wantErr: "unknown name likeliy", wantSource: "settings.toml"},
+		{name: "removed-bug-priority-key", repo: `fail_on_bug_priority = "high"`, wantErr: `config key unknown: "fail_on_bug_priority"`},
 		{name: "path-separator", repo: `rule_folders = ["a/b"]`, wantErr: "bad rule folder name"},
 		{name: "backslash", repo: `rule_folders = ["a\\b"]`, wantErr: "bad rule folder name"},
 		{name: "parent-dir", repo: `rule_folders = [".."]`, wantErr: "bad rule folder name"},
@@ -191,7 +193,7 @@ func TestWriteMergedConfigNamesEachSource(t *testing.T) {
 	writeConfigFile(t, userPath, testUserConfig)
 	repo := t.TempDir()
 	repoPath := filepath.Join(repo, ".reviewrules", "settings.toml")
-	writeConfigFile(t, repoPath, `fail_on = "low"`)
+	writeConfigFile(t, repoPath, `fail_on = "low && likely"`)
 	config, err := LoadReviewConfig(userPath, UserConfigCaseLocal, repo)
 	if err != nil {
 		t.Fatal(err)
@@ -219,6 +221,9 @@ func TestWriteMergedConfigNamesEachSource(t *testing.T) {
 		if !strings.HasSuffix(lines[name], want) {
 			t.Errorf("line for %s = %q; want it to end with %q", name, lines[name], want)
 		}
+	}
+	if !strings.Contains(lines["fail_on"], `"low && likely"`) {
+		t.Errorf("fail_on line = %q; want the expression as written", lines["fail_on"])
 	}
 	if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(lines["profiles.medium"], "profiles.medium")), "= {}") {
 		t.Errorf("medium profile line = %q; want an empty inline table", lines["profiles.medium"])

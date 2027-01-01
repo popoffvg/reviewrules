@@ -29,7 +29,6 @@ import (
 	"github.com/popoffvg/reviewrules/internal/review"
 	"github.com/popoffvg/reviewrules/internal/reviewcli"
 	"github.com/popoffvg/reviewrules/internal/reviewsettings"
-	"github.com/popoffvg/reviewrules/internal/rulecatalog"
 	"github.com/popoffvg/reviewrules/internal/ruleset"
 )
 
@@ -92,11 +91,6 @@ func runReviewRules() int {
 			return 2
 		}
 		return 0
-	}
-	failOn, err := rulecatalog.ParseSeverity(config.Repo.FailOn)
-	if err != nil {
-		logger.Error("reviewrules repo settings fail_on invalid", "error", err)
-		return 2
 	}
 	userConfig := config.User
 	if options.SessionDir != "" {
@@ -173,6 +167,14 @@ func runReviewRules() int {
 
 	report.Cost = review.EstimateReviewCost(report, userConfig.Prices)
 
+	failGate, err := config.Repo.FailOn.Compile()
+	if err != nil {
+		logger.Error("reviewrules repo settings fail_on invalid", "error", err)
+		return 2
+	}
+	failGate.FailsUnanswered = config.Repo.FailOnUnanswered
+	report = report.MarkFailures(failGate)
+
 	jsonTarget := reviewJSONTarget(options.JSONOut, os.Getenv("CI"))
 	summaryOut := os.Stdout
 	if jsonTarget != "" {
@@ -193,7 +195,7 @@ func runReviewRules() int {
 		}
 	}
 	printReviewSummary(summaryOut, report)
-	reasons := report.ReviewFailureReasons(failOn, config.Repo.FailOnBugPriority, config.Repo.FailOnUnanswered)
+	reasons := report.ReviewFailureReasons()
 	if len(reasons) > 0 {
 		_, _ = fmt.Fprintln(summaryOut, "\nReview failed because:")
 		for _, reason := range reasons {
@@ -457,6 +459,7 @@ func printReviewSummary(target *os.File, report review.ReviewReport) {
 		}
 		if check.Verdict == review.HypothesisVerdictConfirmed {
 			fmt.Fprintf(&out, "          priority: %s\n", check.BugPriority)
+			fmt.Fprintf(&out, "          likelihood: %s\n", check.Likelihood)
 			fmt.Fprintf(&out, "          input that breaks it: %s\n", check.Scenario)
 			for _, evidence := range check.Evidence {
 				fmt.Fprintf(&out, "          evidence: %s\n", evidence)
